@@ -11,6 +11,8 @@ import type { Config } from '../config.js';
 import { LimitHashStream } from './limit.js';
 import { assertValidKey, StorageLimitError, StorageNotFoundError, type OrphanCleanupOptions, type PutResult, type StorageBackend } from './types.js';
 
+const OWN_KEY_RE = /^f_[A-Za-z0-9_-]{16}(\.(info|part))?$/;
+
 export class S3Storage implements StorageBackend {
   readonly kind = 's3' as const;
   private readonly client: S3Client;
@@ -101,6 +103,8 @@ export class S3Storage implements StorageBackend {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: `${key}.info` }));
   }
 
+  // Only artefacts this application creates (`f_<id>` data plus tus `.info`/`.part`); a bucket
+  // shared with anything else must never lose objects that are not ours, exactly as on local disk.
   async cleanupOrphans(opts: OrphanCleanupOptions): Promise<{ removed: number }> {
     const cutoff = Date.now() - opts.olderThanMs;
     let removed = 0;
@@ -111,7 +115,7 @@ export class S3Storage implements StorageBackend {
     do {
       const res = await this.client.send(new ListMultipartUploadsCommand({ Bucket: this.bucket, KeyMarker: keyMarker, UploadIdMarker: uploadIdMarker }));
       for (const u of res.Uploads ?? []) {
-        if (!u.Key || !u.UploadId) continue;
+        if (!u.Key || !u.UploadId || !OWN_KEY_RE.test(u.Key)) continue;
         const initiated = u.Initiated?.getTime() ?? 0;
         if (initiated > cutoff || opts.isLive(u.Key)) continue;
         await this.client.send(new AbortMultipartUploadCommand({ Bucket: this.bucket, Key: u.Key, UploadId: u.UploadId }));
@@ -126,7 +130,7 @@ export class S3Storage implements StorageBackend {
     do {
       const res = await this.client.send(new ListObjectsV2Command({ Bucket: this.bucket, ContinuationToken: token }));
       for (const obj of res.Contents ?? []) {
-        if (!obj.Key) continue;
+        if (!obj.Key || !OWN_KEY_RE.test(obj.Key)) continue;
         const base = obj.Key.replace(/\.(info|part)$/, '');
         if (opts.isLive(base)) continue;
         if ((obj.LastModified?.getTime() ?? 0) > cutoff) continue;

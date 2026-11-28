@@ -318,15 +318,20 @@ export function pendingTotpSecret(db: Db, adminId: string): string | null {
   return admin && !admin.totp_enabled_at ? admin.totp_secret : null;
 }
 
-/** Step 2: the admin proves they hold the secret by entering a current code. Returns recovery codes (shown once). */
-export function confirmTotpEnrolment(db: Db, adminId: string, code: string, nowMs = Date.now()): string[] | null {
+/**
+ * Step 2: the admin proves they hold the secret by entering a current code. Returns recovery
+ * codes (shown once). Only the session that proved the code becomes
+ * verified: a pending (password-only) session of the same account must never be upgraded
+ * by someone else enabling a factor.
+ */
+export function confirmTotpEnrolment(db: Db, adminId: string, sessionId: string, code: string, nowMs = Date.now()): string[] | null {
   return transaction(db, () => {
     const admin = adminRow(db, 'id', adminId);
     if (!admin?.totp_secret || admin.totp_enabled_at) return null;
     const step = verifyTotp(admin.totp_secret, code, { nowMs });
     if (step == null) return null;
     db.prepare('UPDATE admins SET totp_enabled_at = ?, totp_last_step = ? WHERE id = ?').run(now(), step, adminId);
-    db.prepare('UPDATE sessions SET totp_verified = 1 WHERE admin_id = ?').run(adminId);
+    db.prepare('UPDATE sessions SET totp_verified = 1 WHERE id_hash = ? AND admin_id = ?').run(sha256Hex(sessionId), adminId);
     return replaceRecoveryCodes(db, adminId);
   });
 }

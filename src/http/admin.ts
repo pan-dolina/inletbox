@@ -333,9 +333,12 @@ export function adminRouter(ctx: AppContext): Router {
     return f && Date.now() - (f.at ?? 0) < 60_000 ? { ok: f.ok, recoveryCodes: f.recoveryCodes } : null;
   }
 
-  async function renderSecurity(req: Request, res: Response, extra: Partial<SecurityPageData> = {}, status = 200): Promise<void> {
+  // The pending TOTP secret is shown only in the answer to the confirmed request that
+  // created it (or to a wrong code for it), never on a later page view: a stolen cookie
+  // must not read a secret the owner is about to enrol. Reloading the page means a fresh one.
+  async function renderSecurity(req: Request, res: Response, extra: Partial<SecurityPageData> = {}, status = 200, showEnrol = false): Promise<void> {
     const session = req.session!;
-    const pending = session.admin.totp_enabled ? null : pendingTotpSecret(ctx.db, session.admin.id);
+    const pending = session.admin.totp_enabled || !showEnrol ? null : pendingTotpSecret(ctx.db, session.admin.id);
     let enrol: SecurityPageData['enrol'];
     if (pending) {
       const uri = otpauthUri({ secret: pending, account: session.admin.username, issuer: ctx.cfg.brand.name });
@@ -382,17 +385,17 @@ export function adminRouter(ctx: AppContext): Router {
   r.post('/security/totp/begin', requireConfirmed(backToSecurity), (req, res, next) => {
     try {
       beginTotpEnrolment(ctx.db, req.session!.admin.id);
-      renderSecurity(req, res).catch(next);
+      renderSecurity(req, res, {}, 200, true).catch(next);
     } catch (err) {
       renderSecurity(req, res, { error: (err as Error).message }, 400).catch(next);
     }
   });
 
-  r.post('/security/totp/confirm', (req, res, next) => {
+  r.post('/security/totp/confirm', requireConfirmed(backToSecurity), (req, res, next) => {
     const session = req.session!;
-    const codes = confirmTotpEnrolment(ctx.db, session.admin.id, field(req, 'code'));
+    const codes = confirmTotpEnrolment(ctx.db, session.admin.id, req.sessionId!, field(req, 'code'));
     if (!codes) {
-      renderSecurity(req, res, { error: t(req.lang, 'security.msg.code_mismatch') }, 400).catch(next);
+      renderSecurity(req, res, { error: t(req.lang, 'security.msg.code_mismatch') }, 400, true).catch(next);
       return;
     }
     // Other sessions of this admin did not prove the second factor: end them.
