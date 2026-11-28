@@ -10,6 +10,30 @@ The section for a version is what ends up in its
 reads it from this file, refuses to publish a tag that has no section here, and rewrites
 a published release's notes whenever its section changes on `main`.
 
+## [0.7.7] - 2026-11-28
+
+### Security
+
+Fixes from an external security review of 0.7.6. None of them lets anyone in without the
+password; they close gaps for someone who has already stolen a signed-in session cookie, and
+one data-safety gap in the S3 backend.
+
+- Finishing TOTP setup now needs a recent confirmation, like starting it already did. Before,
+  a stolen session cookie whose confirmation window had run out could still complete a setup
+  that had been started earlier and receive the recovery codes.
+- The secret of a TOTP setup in progress (QR code and key) is shown only on the page that
+  starts the setup, or again after a wrong code — no longer on every later visit to
+  **Security**. Reloading the page during setup means starting it again with a new secret.
+  Before, someone holding only the cookie could read a secret the owner was about to enrol.
+- Enabling TOTP marks only the session that entered the code as having passed the second
+  step. Before, every session of the account was marked, including ones still waiting for
+  their second step; the panel ended those right afterwards, so this was not reachable
+  through it, but the service no longer relies on that.
+- The S3 storage cleanup only ever removes objects in the application's own key format
+  (`f_<id>` and its tus `.info`/`.part` objects), as the local disk cleanup always did. Before,
+  in a bucket shared with anything else, it removed every object older than the incomplete
+  upload TTL that it did not recognise.
+
 ## [0.7.6] - 2026-11-26
 
 ### Changed
@@ -325,6 +349,7 @@ First release.
   Docker Compose deployment.
 - Apache-2.0.
 
+[0.7.7]: https://github.com/pan-dolina/inletbox/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/pan-dolina/inletbox/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/pan-dolina/inletbox/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/pan-dolina/inletbox/compare/v0.7.3...v0.7.4
