@@ -1,6 +1,6 @@
 {
   "name": "inletbox",
-  "version": "0.7.7",
+  "version": "0.7.8",
   "private": true,
   "description": "Self-hosted private file drop box: admins create cases and upload links, external parties upload files they cannot read back.",
   "license": "Apache-2.0",
@@ -20,21 +20,21 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1173.0",
-    "@aws-sdk/lib-storage": "^3.1173.0",
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/lib-storage": "^3.1189.0",
     "@tus/file-store": "^2.1.2",
     "@tus/s3-store": "^2.1.0",
     "@tus/server": "^2.4.7",
     "content-disposition": "^3.1.0",
     "express": "^5.3.0",
-    "express-rate-limit": "^8.7.5",
-    "helmet": "^8.1.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^8.3.1",
     "qrcode": "^1.5.4",
     "tus-js-client": "^4.3.1"
   },
   "devDependencies": {
-    "@types/express": "^5.0.0",
-    "@types/node": "^26.6.6",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",
     "@vitest/coverage-v8": "^5.1.1",
     "tsx": "^4.23.15",

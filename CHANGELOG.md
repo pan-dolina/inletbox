@@ -10,6 +10,22 @@ The section for a version is what ends up in its
 reads it from this file, refuses to publish a tag that has no section here, and rewrites
 a published release's notes whenever its section changes on `main`.
 
+## [0.7.8] - 2026-12-11
+
+### Security
+
+- The container image is rebuilt on the current `node:26-alpine`: Node.js 26.15.0 (a security
+  release of 2026-12-07; 0.7.7 shipped 26.13.1), OpenSSL 3.5.10 and zlib 1.4. The 0.7.7 image
+  carried fixable high and critical advisories in OpenSSL (`libssl3`/`libcrypto3` 3.5.9) and zlib
+  1.3.2; the new one has none that an update would fix. Operators running the published image
+  get this by pulling 0.7.8; nothing else needs to change.
+
+### Changed
+
+- Dependency updates: the AWS SDK used for S3 storage to 3.1189, `express-rate-limit`
+  8.7.6, `helmet` 8.3.1. `npm audit` reported nothing against 0.7.7's dependencies; these are
+  routine. Nothing changes for operators or link holders.
+
 ## [0.7.7] - 2026-11-28
 
 ### Security
@@ -349,6 +365,7 @@ First release.
   Docker Compose deployment.
 - Apache-2.0.
 
+[0.7.8]: https://github.com/pan-dolina/inletbox/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/pan-dolina/inletbox/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/pan-dolina/inletbox/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/pan-dolina/inletbox/compare/v0.7.4...v0.7.5
