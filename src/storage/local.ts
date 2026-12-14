@@ -6,7 +6,7 @@ import type { Readable } from 'node:stream';
 import { FileStore } from '@tus/file-store';
 import type { DataStore } from '@tus/utils';
 import { LimitHashStream } from './limit.js';
-import { assertValidKey, StorageNotFoundError, type OrphanCleanupOptions, type PutResult, type StorageBackend } from './types.js';
+import { assertValidKey, StorageNotFoundError, type ByteRange, type OrphanCleanupOptions, type PutResult, type StorageBackend } from './types.js';
 
 export class LocalStorage implements StorageBackend {
   readonly kind = 'local' as const;
@@ -37,11 +37,11 @@ export class LocalStorage implements StorageBackend {
     return { size: limiter.size, sha256: limiter.digestHex() };
   }
 
-  async get(key: string): Promise<Readable> {
+  async get(key: string, range?: ByteRange): Promise<Readable> {
     const full = this.resolve(key);
     try {
       const handle = await fsp.open(full, 'r');
-      return handle.createReadStream();
+      return handle.createReadStream(range);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new StorageNotFoundError(key);
       throw err;

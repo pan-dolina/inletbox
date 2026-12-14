@@ -5,7 +5,7 @@ import type { Upload } from '@tus/utils';
 import { newId } from '../crypto.js';
 import { log } from '../log.js';
 import { audit } from '../services/audit.js';
-import { completeUpload, failUpload, getFile, LimitError, reserveUpload } from '../services/files.js';
+import { completeUpload, failUpload, getFile, LimitError, reserveUpload, touchUpload } from '../services/files.js';
 import { effectiveLimits, type ResolvedLink } from '../services/links.js';
 import type { AppContext } from './context.js';
 
@@ -47,6 +47,7 @@ export function createTusServer(ctx: AppContext): TusServer {
     datastore: ctx.tusStore,
     relativeLocation: true,
     disableTerminationForFinishedUploads: true,
+    postReceiveInterval: 60_000,
     namingFunction: () => newId('f'),
     maxSize: (req) => effectiveLimits(ctx.cfg, linkOf(req).link).maxFileBytes,
 
@@ -62,6 +63,7 @@ export function createTusServer(ctx: AppContext): TusServer {
       if (file.status !== 'uploading') {
         throw tusError(410, 'upload_finished', `Upload is ${file.status} and can no longer be modified`);
       }
+      if (method === 'PATCH') touchUpload(ctx.db, uploadId);
     },
 
     onUploadCreate: async (req, upload: Upload) => {
@@ -108,6 +110,11 @@ export function createTusServer(ctx: AppContext): TusServer {
       log.error('tus: unexpected error', { err });
       return { status_code: 500, body: JSON.stringify({ error: 'internal', message: 'Internal error' }) };
     },
+  });
+
+  // A single PATCH may carry the whole file and run for hours: it counts as activity while it lasts.
+  server.on(EVENTS.POST_RECEIVE, (_req, upload: Upload) => {
+    try { touchUpload(ctx.db, upload.id); } catch (err) { log.warn('tus: activity not recorded', { err }); }
   });
 
   // Client-initiated termination of an in-progress upload releases its quota.

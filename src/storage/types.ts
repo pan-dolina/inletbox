@@ -20,6 +20,8 @@ export interface PutResult {
   sha256: string;
 }
 
+export interface ByteRange { start: number; end: number }
+
 export interface OrphanCleanupOptions {
   /** Only artefacts older than this are touched. */
   olderThanMs: number;
@@ -39,8 +41,8 @@ export interface StorageBackend {
   readonly kind: 'local' | 's3';
   /** Streams `source` into a new object. Never buffers the whole payload. Partial data is removed on error. */
   put(key: string, source: Readable, opts: { maxBytes: number }): Promise<PutResult>;
-  /** Opens a read stream. Throws StorageNotFoundError. */
-  get(key: string): Promise<Readable>;
+  /** Opens a read stream, optionally of one byte range (both ends inclusive). Throws StorageNotFoundError. */
+  get(key: string, range?: ByteRange): Promise<Readable>;
   stat(key: string): Promise<{ size: number } | null>;
   /** Idempotent. */
   delete(key: string): Promise<void>;

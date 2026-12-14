@@ -1,0 +1,9 @@
+# Who may fetch files with rsync. One person per line:
+#
+#   <inletbox account> <ssh public key>
+#
+# The account is the user name from the panel, spelled the same way. The key opens exactly the
+# cases that account sees there: assigning a case in the panel is enough, nothing changes here.
+# Save as rsync/config/keys. Changes are picked up within 10 seconds, without a restart.
+#
+# jane ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... jane@laptop

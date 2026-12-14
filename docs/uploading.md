@@ -76,7 +76,8 @@ multipart upload underneath (`@tus/s3-store`); on disk it writes to a file at an
   sidecar is then removed and the upload answers `410`.
 - Link expiry/revocation or closing the case blocks `PATCH` immediately (`403`);
   revocation additionally discards that link's in-flight uploads and releases reservations.
-- Unfinished uploads live for `INCOMPLETE_UPLOAD_TTL_HOURS`; then cleanup removes the data
+- An unfinished upload may take as long as it needs, but once no data has arrived for
+  `INCOMPLETE_UPLOAD_TTL_HOURS`, cleanup removes the data
   (file + `.json`, or `.info` object + multipart abort) and marks the record `expired`.
 
 ### CLI

@@ -48,7 +48,8 @@ Tables ([`migrations/`](../migrations/)):
   max_file_bytes, max_files, max_total_bytes, last_used_at)
 - `files` (id = storage key = tus id, case_id, link_id, original_name, upload_kind tus|direct,
   status uploading|complete|aborted|expired|missing|deleted, declared_size, reserved_bytes,
-  size, sha256, client_ip, created_at, completed_at, deleted_at)
+  size, sha256, client_ip, created_at, last_activity_at, completed_at, deleted_at)
+- `download_keys` (id, case_id, admin_id, token_hash, created_at, expires_at, revoked_at, last_used_at)
 - `audit_log` (ts, actor_type admin|link|system, actor_id, action, case_id, link_id, file_id, ip, details)
 
 Browser upload flow: `POST /api/tus` (Bearer) → `onUploadCreate` reserves quota in a
@@ -60,7 +61,7 @@ and SHA-256) → `complete`.
 ## Storage
 
 Abstraction in [`src/storage/types.ts`](../src/storage/types.ts): `put` (streaming with a
-byte counter and SHA-256), `get`, `stat`, `delete`, `createTusStore`, `removeTusSidecar`,
+byte counter and SHA-256), `get` (whole or one byte range), `stat`, `delete`, `createTusStore`, `removeTusSidecar`,
 `cleanupOrphans`, `healthCheck`. Keys are validated (`^[A-Za-z0-9_-]{1,128}$`), so there is
 no path traversal.
 
@@ -74,7 +75,7 @@ no path traversal.
   `s3:ListBucketMultipartUploads`, `s3:ListMultipartUploadParts`.
 
 Cleanup (`runCleanup`, every `CLEANUP_INTERVAL_MINUTES` and via the CLI):
-1. unfinished uploads older than the TTL → data removed, status `expired`, reservation 0;
+1. unfinished uploads that received no data for the TTL → data removed, status `expired`, reservation 0;
 2. `complete` files whose object disappeared → status `missing` (shown in the panel);
 3. storage artefacts with no database record (sidecars, `.part` objects, abandoned S3
    multipart uploads) older than the TTL → removed; only keys in the application's own

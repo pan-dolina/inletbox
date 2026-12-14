@@ -5,6 +5,7 @@ import type { AuditRow } from '../../services/audit.js';
 import type { Role } from '../../services/auth.js';
 import type { CaseMember, UserSummary } from '../../services/users.js';
 import type { Case, CaseSummary } from '../../services/cases.js';
+import { KEY_DAYS, type DownloadKeyView } from '../../services/downloadKeys.js';
 import type { AdminFileView } from '../../services/files.js';
 import type { Link, LinkUsage } from '../../services/links.js';
 import { linkState } from '../../services/links.js';
@@ -89,11 +90,15 @@ export interface CasePageData {
   case: Case;
   links: Array<Link & LinkUsage>;
   files: AdminFileView[];
+  /** Download keys that still work. */
+  keys: DownloadKeyView[];
   cfg: Config;
   /** People assigned to the case, and (for an administrator) who else could be. */
   members: CaseMember[];
   assignable: CaseMember[];
   newLink?: { label: string; url: string };
+  /** A download key just created, shown this once. */
+  newKey?: string;
   error?: string;
   ok?: string;
 }
@@ -190,8 +195,38 @@ export function casePage(v: AdminViewContext, d: CasePageData): string {
         <p class="muted small">${t('files.untrusted')}</p>
       </section>
 
+      ${syncSection(v, d)}
+
       ${membersSection(v, d)}`,
   });
+}
+
+/** Fetching the whole case with a program: download keys, and the commands for a new one. */
+function syncSection(v: AdminViewContext, d: CasePageData): SafeHtml {
+  const t = translator(v.lang);
+  const csrf = html`<input type="hidden" name="_csrf" value="${v.csrfToken}">`;
+  // Double quotes and one command per line, so the same text works in sh, cmd and PowerShell 7.
+  const commands = d.newKey ? [
+    `curl --fail -H "Authorization: Bearer ${d.newKey}" -o inletbox.aria2 ${d.cfg.publicUrl}/api/sync/aria2`,
+    'aria2c --input-file=inletbox.aria2 --continue=true --auto-file-renaming=false --max-concurrent-downloads=2 --split=4 --max-connection-per-server=4',
+  ].join('\n') : '';
+  return html`<section class="card${d.newKey ? ' highlight' : ''}" id="sync">
+    <h2>${t('sync.title')}</h2>
+    <p class="muted small">${t('sync.intro')}</p>
+    ${d.newKey ? html`<p>${t('sync.created')}</p>
+      <div class="snippet"><div class="snippet-head"><button class="btn btn-small" type="button" data-copy>${t('common.copy')}</button></div><pre data-copy-source>${commands}</pre></div>` : ''}
+    ${d.keys.length ? html`<table>
+      <thead><tr><th>${t('sync.created_by')}</th><th>${t('cases.col.created')}</th><th>${t('links.col.expires')}</th><th>${t('links.col.last_used')}</th><th></th></tr></thead>
+      <tbody>${d.keys.map((k) => html`<tr>
+        <td>${k.username}</td><td>${fmtDate(k.created_at, v.lang)}</td><td>${fmtDate(k.expires_at, v.lang)}</td><td>${fmtDate(k.last_used_at, v.lang)}</td>
+        <td><form method="post" action="/admin/download-keys/${k.id}/revoke" class="inline" data-confirm="${t('sync.revoke_confirm')}">${csrf}<button class="btn btn-danger" type="submit">${t('links.revoke')}</button></form></td>
+      </tr>`)}</tbody>
+    </table>` : ''}
+    <form method="post" action="/admin/cases/${d.case.id}/download-keys" class="row">${csrf}
+      <label>${t('sync.days')} <select name="days">${KEY_DAYS.map((n) => html`<option value="${n}"${n === 3 ? html` selected` : ''}>${n}</option>`)}</select></label>
+      <button class="btn" type="submit">${t('sync.create')}</button>
+    </form>
+  </section>`;
 }
 
 /**

@@ -9,7 +9,7 @@ export type FileStatus = 'uploading' | 'complete' | 'aborted' | 'expired' | 'mis
 export interface FileRow {
   id: string; case_id: string; link_id: string; original_name: string; upload_kind: 'tus' | 'direct'; status: FileStatus;
   declared_size: number | null; reserved_bytes: number; size: number | null; sha256: string | null; client_ip: string | null;
-  created_at: string; completed_at: string | null; deleted_at: string | null;
+  created_at: string; completed_at: string | null; deleted_at: string | null; last_activity_at: string | null;
 }
 
 export type LimitCode = 'file_too_large' | 'too_many_files' | 'quota_exceeded';
@@ -89,13 +89,13 @@ export function reserveUpload(db: Db, cfg: Config, input: ReserveInput): { file:
       id: input.id ?? newId('f'), case_id: input.link.case_id, link_id: input.link.id,
       original_name: sanitizeFilename(input.originalName), upload_kind: input.uploadKind, status: 'uploading',
       declared_size: input.declaredSize, reserved_bytes: reserved, size: null, sha256: null, client_ip: input.clientIp ?? null,
-      created_at: now(), completed_at: null, deleted_at: null,
+      created_at: now(), completed_at: null, deleted_at: null, last_activity_at: now(),
     };
     db.prepare(
-      `INSERT INTO files (id, case_id, link_id, original_name, upload_kind, status, declared_size, reserved_bytes, size, sha256, client_ip, created_at, completed_at, deleted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO files (id, case_id, link_id, original_name, upload_kind, status, declared_size, reserved_bytes, size, sha256, client_ip, created_at, completed_at, deleted_at, last_activity_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(file.id, file.case_id, file.link_id, file.original_name, file.upload_kind, file.status, file.declared_size, file.reserved_bytes,
-      file.size, file.sha256, file.client_ip, file.created_at, file.completed_at, file.deleted_at);
+      file.size, file.sha256, file.client_ip, file.created_at, file.completed_at, file.deleted_at, file.last_activity_at);
     return { file, maxBytes: input.declaredSize ?? maxBytes };
   });
 }
@@ -147,9 +147,15 @@ export function listFilesForCase(db: Db, caseId: string): AdminFileView[] {
   ).all(caseId) as unknown as AdminFileView[];
 }
 
+/** Data is arriving for this upload: its expiry starts over. */
+export function touchUpload(db: Db, fileId: string): void {
+  db.prepare(`UPDATE files SET last_activity_at = ? WHERE id = ? AND status = 'uploading'`).run(now(), fileId);
+}
+
+/** Uploads that received nothing for `olderThanMs`. How long ago they started does not matter. */
 export function listStaleUploads(db: Db, olderThanMs: number): FileRow[] {
   const cutoff = new Date(Date.now() - olderThanMs).toISOString();
-  return db.prepare(`SELECT * FROM files WHERE status = 'uploading' AND created_at < ?`).all(cutoff) as unknown as FileRow[];
+  return db.prepare(`SELECT * FROM files WHERE status = 'uploading' AND COALESCE(last_activity_at, created_at) < ?`).all(cutoff) as unknown as FileRow[];
 }
 
 export function listUploadingForLink(db: Db, linkId: string): FileRow[] {

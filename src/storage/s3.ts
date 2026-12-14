@@ -9,7 +9,7 @@ import { S3Store } from '@tus/s3-store';
 import type { DataStore } from '@tus/utils';
 import type { Config } from '../config.js';
 import { LimitHashStream } from './limit.js';
-import { assertValidKey, StorageLimitError, StorageNotFoundError, type OrphanCleanupOptions, type PutResult, type StorageBackend } from './types.js';
+import { assertValidKey, StorageLimitError, StorageNotFoundError, type ByteRange, type OrphanCleanupOptions, type PutResult, type StorageBackend } from './types.js';
 
 const OWN_KEY_RE = /^f_[A-Za-z0-9_-]{16}(\.(info|part))?$/;
 
@@ -61,10 +61,10 @@ export class S3Storage implements StorageBackend {
     return { size: limiter.size, sha256: limiter.digestHex() };
   }
 
-  async get(key: string): Promise<Readable> {
+  async get(key: string, range?: ByteRange): Promise<Readable> {
     assertValidKey(key);
     try {
-      const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key, Range: range && `bytes=${range.start}-${range.end}` }));
       if (!res.Body) throw new StorageNotFoundError(key);
       return res.Body as Readable;
     } catch (err) {

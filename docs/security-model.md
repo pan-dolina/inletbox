@@ -10,6 +10,13 @@
 | **User** (cookie session, optional second factor) | in the cases they are **assigned** to: edit/close cases; generate and revoke links, set their expiry and limits; inspect metadata; download and delete files; assign other users to the case and unassign them. Create new cases (and are assigned to them) | see or open any other case — it answers `404`, exactly like one that does not exist; unassign themselves; manage accounts; read the audit log |
 | **Link holder** (token) | upload files (browser, curl, tus); see the list and status of files uploaded through **that** link | download or preview any file, including their own; delete or overwrite completed files; see files of other links; reach the admin panel |
 
+Two further credentials read files without a session, see [downloading](downloading.md).
+A **download key** opens the completed files of one case for at most 14 days; creating one
+needs a recent confirmation, only its hash is stored, and it is checked on every request
+against what the account that made it may see now. An **SSH key** listed by the operator opens
+the same cases its account sees in the panel, read-only, through a container that runs
+without root and has no access to the database.
+
 ### Accounts and roles
 
 Every account that existed before 0.5.0 is an administrator. An administrator creates
@@ -75,7 +82,7 @@ a finished file can no longer be addressed via `HEAD`/`PATCH`/`DELETE` (`410`).
   removing one ends every other session of the account, as TOTP does. The passkey is not a
   replacement for the password (that was a deliberate choice: account recovery stays as it is).
 - **Re-confirmation before sensitive actions:** downloading a file, issuing a link, managing
-  accounts, and adding or removing a second factor need a confirmation from the last
+  accounts, creating a download key, and adding or removing a second factor need a confirmation from the last
   `REAUTH_WINDOW_MINUTES` (default 10). Signing in counts as one. Afterwards the panel asks
   again: with a passkey or a code from the app/a recovery code, or with the password only for
   an account that has no second factor. Someone holding nothing but a stolen session cookie

@@ -23,6 +23,9 @@ export interface Config {
   databasePath: string;
   storage: StorageBackendKind;
   localStorageDir: string;
+  /** Keep a tree of hard links for the rsync container (see docs/downloading.md). */
+  rsyncExport: boolean;
+  rsyncExportDir: string;
   s3: {
     endpoint?: string;
     region: string;
@@ -159,6 +162,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error('The database must not live inside LOCAL_STORAGE_DIR (the orphan sweep only touches that directory, keep them apart)');
   }
 
+  const rsyncExport = bool(env, 'RSYNC_EXPORT', false);
+  if (rsyncExport && storage !== 'local') throw new Error('RSYNC_EXPORT needs STORAGE_BACKEND=local');
+
   return {
     publicUrl,
     brand: loadBrand(env),
@@ -169,6 +175,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databasePath,
     storage,
     localStorageDir,
+    rsyncExport,
+    rsyncExportDir: path.join(dataDir, 'export'),
     s3: {
       endpoint: env.S3_ENDPOINT || undefined,
       region: env.S3_REGION || 'us-east-1',

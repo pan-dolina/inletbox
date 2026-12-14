@@ -1,7 +1,5 @@
 import { Router, urlencoded, type NextFunction, type Request, type Response } from 'express';
-import { create as contentDisposition } from 'content-disposition';
 import QRCode from 'qrcode';
-import { pipeline } from 'node:stream/promises';
 import { parseSize } from '../config.js';
 import { ID_RE } from '../crypto.js';
 import { log } from '../log.js';
@@ -25,12 +23,13 @@ import { createCase, getCase, listCases, updateCase, type Case } from '../servic
 import { discardUploadData } from '../services/cleanup.js';
 import { failUpload, getFile, listFilesForCase, listUploadingForLink, markDeleted } from '../services/files.js';
 import { createLink, getLink, listLinksForCase, revokeLink } from '../services/links.js';
-import { StorageNotFoundError } from '../storage/index.js';
+import { createDownloadKey, getDownloadKey, KEY_DAYS, listDownloadKeys, revokeDownloadKey, revokeDownloadKeysOf } from '../services/downloadKeys.js';
 import { otpauthUri } from '../totp.js';
 import { t, type MessageKey } from '../i18n.js';
 import type { AppContext } from './context.js';
 import { BOUND_COOKIE, SESSION_COOKIE } from './context.js';
 import { csrfProtect, loginLimiter, requireAdmin, requireConfirmed, safeNext, sessionCookie } from './middleware.js';
+import { sendFile } from './sendFile.js';
 import { adminNav, auditPage, casePage, casesPage, errorPage, usersPage, type UsersPageData, loginPage, type AdminViewContext } from './views/admin.js';
 import { confirmPage, securityPage, totpLoginPage, type SecurityPageData } from './views/security.js';
 
@@ -377,6 +376,7 @@ export function adminRouter(ctx: AppContext): Router {
       return;
     }
     destroyOtherSessions(ctx.db, session.admin.id, req.sessionId!);
+    revokeDownloadKeysOf(ctx.db, session.admin.id);
     session.admin.must_change_password = false;
     audit(ctx.db, { actorType: 'admin', actorId: session.admin.id, action: 'admin.password_changed', ip: req.ip });
     renderSecurity(req, res, { ok: t(req.lang, 'security.password.changed') }).catch(next);
@@ -553,11 +553,11 @@ export function adminRouter(ctx: AppContext): Router {
     }
   });
 
-  function renderCase(req: Request, res: Response, caseId: string, extra: { error?: string; ok?: string; newLink?: { label: string; url: string } } = {}, status = 200): void {
+  function renderCase(req: Request, res: Response, caseId: string, extra: { error?: string; ok?: string; newLink?: { label: string; url: string }; newKey?: string } = {}, status = 200): void {
     const c = caseFor(req, caseId);
     if (!c) return sendError(req, res, 'error.not_found.title', 'error.case_missing');
     res.status(status).type('html').send(casePage(viewCtx(req), {
-      case: c, links: listLinksForCase(ctx.db, c.id), files: listFilesForCase(ctx.db, c.id), cfg: ctx.cfg,
+      case: c, links: listLinksForCase(ctx.db, c.id), files: listFilesForCase(ctx.db, c.id), keys: listDownloadKeys(ctx.db, c.id), cfg: ctx.cfg,
       members: caseMembers(ctx.db, c.id), assignable: assignableUsers(ctx.db, c.id), ...extra,
     }));
   }
@@ -643,28 +643,9 @@ export function adminRouter(ctx: AppContext): Router {
     const id = validId(param(req, 'id'));
     const file = id ? getFile(ctx.db, id) : null;
     if (!file || file.status !== 'complete' || !caseFor(req, file.case_id)) return sendError(req, res, 'error.not_found.title', 'error.file_missing');
-    let stream;
-    try {
-      stream = await ctx.storage.get(file.id);
-    } catch (err) {
-      if (err instanceof StorageNotFoundError) return sendError(req, res, 'error.storage_missing.title', 'error.storage_missing', 410);
-      throw err;
-    }
+    if (!(await ctx.storage.stat(file.id))) return sendError(req, res, 'error.storage_missing.title', 'error.storage_missing', 410);
     audit(ctx.db, { actorType: 'admin', actorId: req.session!.admin.id, action: 'file.download', caseId: file.case_id, linkId: file.link_id, fileId: file.id, ip: req.ip });
-    // Always an opaque attachment: never sniffed, never rendered, never scripted.
-    res.status(200);
-    res.setHeader('Content-Type', 'application/octet-stream');
-    res.setHeader('Content-Disposition', contentDisposition(file.original_name, { type: 'attachment' }));
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-    res.setHeader('Cache-Control', 'no-store');
-    if (file.size != null) res.setHeader('Content-Length', String(file.size));
-    try {
-      await pipeline(stream, res);
-    } catch (err) {
-      // Client went away mid-download; nothing to do.
-      log.debug('download interrupted', { fileId: file.id, err: err as Error });
-    }
+    await sendFile(ctx, req, res, file);
   });
 
   r.post('/files/:id/delete', async (req, res) => {
@@ -676,6 +657,32 @@ export function adminRouter(ctx: AppContext): Router {
       audit(ctx.db, { actorType: 'admin', actorId: req.session!.admin.id, action: 'file.delete', caseId: file.case_id, linkId: file.link_id, fileId: file.id, ip: req.ip, details: { name: file.original_name, size: file.size } });
     }
     res.redirect(303, `/admin/cases/${file.case_id}`);
+  });
+
+  // ---- download keys --------------------------------------------------------
+  // A key takes a whole case out without a second factor, so making one needs a recent
+  // confirmation; revoking one never does.
+  r.post('/cases/:id/download-keys', requireConfirmed(backToCase), (req, res) => {
+    const id = validId(param(req, 'id'));
+    const c = id ? caseFor(req, id) : null;
+    if (!c) return renderCase(req, res, '');
+    const days = Number(field(req, 'days'));
+    if (!(KEY_DAYS as readonly number[]).includes(days)) return renderCase(req, res, c.id, { error: t(req.lang, 'error.invalid_expiry') }, 400);
+    const { key, token } = createDownloadKey(ctx.db, { caseId: c.id, adminId: req.session!.admin.id, days });
+    audit(ctx.db, { actorType: 'admin', actorId: req.session!.admin.id, action: 'download_key.create', caseId: c.id, ip: req.ip, details: { key: key.id, expires_at: key.expires_at } });
+    // Shown once, in this response; only its hash is stored.
+    res.setHeader('Cache-Control', 'no-store');
+    renderCase(req, res, c.id, { newKey: token });
+  });
+
+  r.post('/download-keys/:id/revoke', (req, res) => {
+    const id = validId(param(req, 'id'));
+    const key = id ? getDownloadKey(ctx.db, id) : null;
+    if (!key || !caseFor(req, key.case_id)) return sendError(req, res, 'error.not_found.title', 'error.page_missing');
+    if (revokeDownloadKey(ctx.db, key.id)) {
+      audit(ctx.db, { actorType: 'admin', actorId: req.session!.admin.id, action: 'download_key.revoke', caseId: key.case_id, ip: req.ip, details: { key: key.id } });
+    }
+    res.redirect(303, `/admin/cases/${key.case_id}`);
   });
 
   // ---- case assignments ---------------------------------------------------
@@ -753,6 +760,7 @@ export function adminRouter(ctx: AppContext): Router {
   });
   userAction('password', 'user.password_reset', (req, actor, id) => {
     const { user, password } = resetUserPassword(ctx.db, actor, id);
+    revokeDownloadKeysOf(ctx.db, id);
     return { user, ok: t(req.lang, 'users.password_reset', { username: user.username }), issued: { username: user.username, password, reset: true } };
   });
   userAction('totp', 'user.totp_reset', (req, actor, id) => {

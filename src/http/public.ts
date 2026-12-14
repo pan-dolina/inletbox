@@ -3,11 +3,12 @@ import { TOKEN_RE } from '../crypto.js';
 import { t } from '../i18n.js';
 import { log } from '../log.js';
 import { audit } from '../services/audit.js';
-import { completeUpload, failUpload, LimitError, listFilesForLink, reserveUpload, sanitizeFilename } from '../services/files.js';
+import { completeUpload, failUpload, LimitError, listFilesForLink, reserveUpload, sanitizeFilename, touchUpload } from '../services/files.js';
 import { effectiveLimits, linkUsage, resolveToken, touchLink } from '../services/links.js';
 import { StorageLimitError } from '../storage/index.js';
 import type { AppContext } from './context.js';
 import { LINK_STATE_MESSAGES, publicLimiter, requireLinkBearer, tokenFailureLimiter } from './middleware.js';
+import { syncRouter } from './sync.js';
 import { createTusServer, tusHandler } from './tus.js';
 import { linkUnavailablePage, uploadPage } from './views/upload.js';
 
@@ -109,6 +110,8 @@ export function publicRouter(ctx: AppContext): Router {
 
     if (req.headers.expect?.toLowerCase() === '100-continue') res.writeContinue();
 
+    // An idle connection is closed after five minutes, so as long as this runs, data is arriving.
+    const alive = setInterval(() => touchUpload(ctx.db, file.id), 60_000);
     let result;
     try {
       result = await ctx.storage.put(file.id, req, { maxBytes });
@@ -129,6 +132,8 @@ export function publicRouter(ctx: AppContext): Router {
       log.info('direct upload aborted', { fileId: file.id, reason: (err as Error).message });
       if (!res.headersSent && !req.socket.destroyed) res.status(400).json({ error: 'upload_incomplete', message: 'Connection closed before the upload completed' });
       return;
+    } finally {
+      clearInterval(alive);
     }
 
     completeUpload(ctx.db, file.id, result.size, result.sha256);
@@ -144,6 +149,8 @@ export function publicRouter(ctx: AppContext): Router {
   api.all('/tus', tusHandler(tus));
   api.all('/tus/:id', tusHandler(tus));
 
+  // Before /api: download keys are not upload links, and neither opens the other's routes.
+  r.use('/api/sync', syncRouter(ctx));
   r.use('/api', api);
   return r;
 }

@@ -1,0 +1,22 @@
+Port 2222
+HostKey /hostkey/ssh_host_ed25519_key
+PidFile none
+AuthorizedKeysFile /tmp/authorized_keys
+AuthenticationMethods publickey
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+AllowUsers inletbox
+# Every key also carries `restrict` and a forced command; this says the same once more.
+DisableForwarding yes
+PermitTTY no
+PermitUserRC no
+PermitUserEnvironment no
+# The key file is written by this container itself, into its private /tmp.
+StrictModes no
+MaxAuthTries 4
+LoginGraceTime 20
+ClientAliveInterval 60
+ClientAliveCountMax 5
+LogLevel VERBOSE

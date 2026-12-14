@@ -10,13 +10,15 @@ it contains no secrets). Sizes: `1048576`, `500MB`, `2GB`, `512KiB` (binary unit
 | `PUBLIC_URL` | `http://localhost:3000` | Public address of the instance; used to build links and curl commands and as the CSRF origin. |
 | `HOST`, `PORT` | `0.0.0.0`, `3000` | Listen address. |
 | `TRUST_PROXY` | `false` | Number of reverse-proxy hops (usually `1`) or a list of proxy addresses/CIDRs; client IPs are then read from `X-Forwarded-For` for rate limiting and the audit log. `true` is refused because it would let clients forge their IP. |
-| `DATA_DIR` | `./data` | SQLite database (`inletbox.sqlite`) and files (`files/`). |
+| `DATA_DIR` | `./data` | SQLite database (`inletbox.sqlite`), files (`files/`) and the rsync tree (`export/`). |
 | `STORAGE_BACKEND` | `local` | `local` or `s3`. |
 | `LOCAL_STORAGE_DIR` | `$DATA_DIR/files` | Directory for file objects (outside any public directory; must not contain the database). |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`, `S3_PART_SIZE` | — | S3 backend; `S3_FORCE_PATH_STYLE=true` for MinIO; part size ≥ 5MB. |
 | `MAX_FILE_SIZE` | `10GB` | Global per-file limit; per-link limits can only lower it. |
 | `UPLOAD_CHUNK_SIZE` | `32MB` | Size of one browser PATCH request; must fit the reverse proxy body limit. |
-| `INCOMPLETE_UPLOAD_TTL_HOURS` | `24` | Unfinished uploads older than this are removed and their reservation released. |
+| `INCOMPLETE_UPLOAD_TTL_HOURS` | `24` | Unfinished uploads that received no data for this long are removed and their reservation released. How long ago they started does not matter. |
+| `RSYNC_EXPORT` | `false` | Keep the directory of hard links that the rsync container serves (local storage only). See [downloading](downloading.md#rsync). |
+| `RSYNC_BIND`, `RSYNC_PORT` | `127.0.0.1`, `2222` | Where Compose publishes the rsync container. |
 | `CLEANUP_INTERVAL_MINUTES` | `30` | How often the in-process cleanup runs (`0` disables it; `node dist/cli.js cleanup` runs it manually). |
 | `SESSION_TTL_HOURS` | `12` | Admin session lifetime. |
 | `ADMIN_REQUIRE_TOTP` | `false` | Require a second factor (authenticator app or passkey): an account without one only sees the security page until it adds one. |

@@ -22,6 +22,39 @@ services:
       retries: 3
 
   # ---------------------------------------------------------------------------
+  # Optional: read-only rsync over SSH for fetching whole cases (docs/downloading.md).
+  # Set RSYNC_EXPORT=true in .env, list the people in rsync/config/keys, then
+  #   docker compose --profile rsync up -d
+  # It sees only the export tree, never the database. Meant for a VPN or an internal
+  # network: set RSYNC_BIND to that address. Needs Docker 26 and Compose 2.26 (subpath).
+  # ---------------------------------------------------------------------------
+  rsync:
+    image: inletbox-rsync:local
+    build: ./rsync
+    pull_policy: build
+    profiles: ["rsync"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${RSYNC_BIND:-127.0.0.1}:${RSYNC_PORT:-2222}:2222"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:mode=1777,size=16m
+    volumes:
+      - ./rsync/config:/config:ro
+      - rsync-hostkey:/hostkey
+      - type: volume
+        source: inletbox-data
+        target: /export
+        read_only: true
+        volume:
+          subpath: export
+
+  # ---------------------------------------------------------------------------
   # Optional: MinIO for testing the S3 backend.
   #   docker compose --profile minio up -d
   # Then set in .env: STORAGE_BACKEND=s3, S3_ENDPOINT=http://minio:9000,
@@ -66,4 +99,5 @@ services:
 
 volumes:
   inletbox-data:
+  rsync-hostkey:
   minio-data:

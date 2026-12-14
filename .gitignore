@@ -20,6 +20,9 @@ docker-compose.override.yml
 *.key
 *.crt
 
+# Who may connect to the rsync container
+rsync/config/keys
+
 # Instance-specific branding assets (logo etc.), mounted at runtime
 branding/
 

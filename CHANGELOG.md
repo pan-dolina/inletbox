@@ -10,6 +10,26 @@ The section for a version is what ends up in its
 reads it from this file, refuses to publish a tag that has no section here, and rewrites
 a published release's notes whenever its section changes on `main`.
 
+## [0.8.0] - 2026-12-14
+
+### Added
+
+- Fetching a whole case at once. Anyone working on a case can create a **download key** on its
+  page (valid 1 to 14 days, revocable) and gets two commands that fetch every completed file
+  with aria2, resume what was interrupted and, run again, fetch only what is new.
+- **rsync over SSH**, as an optional read-only container for a VPN or internal network. The
+  operator lists people's SSH keys in `rsync/config/keys`; each key opens the cases its account
+  sees in the panel. Enable with `RSYNC_EXPORT=true` and `docker compose --profile rsync up -d`.
+  Local storage only. Both are described in docs/downloading.md.
+- Downloads from the panel can be resumed (`Range`, `If-Range`).
+
+### Changed
+
+- `INCOMPLETE_UPLOAD_TTL_HOURS` now counts from the last data received. Until now it counted from
+  the start of the upload, so a large file that needed more than 24 hours was deleted while it
+  was still being sent.
+- Migration `006_sync` runs at start. Uploads in progress at that moment get a full new window.
+
 ## [0.7.8] - 2026-12-11
 
 ### Security

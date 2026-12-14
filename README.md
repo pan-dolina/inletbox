@@ -100,6 +100,7 @@ INLETBOX_TOKEN="$TOKEN" ./inletbox-upload.sh https://drop.example.com/api big-im
 | [Configuration](docs/configuration.md) | Every environment variable, branding |
 | [Reverse proxy](docs/reverse-proxy.md) | nginx and Caddy for large uploads, keeping tokens out of logs, Cloudflare |
 | [Uploading](docs/uploading.md) | `curl` API, resumable uploads, limits and quota reservations |
+| [Fetching whole cases](docs/downloading.md) | Download keys for aria2, rsync over SSH |
 | [Permissions and security](docs/security-model.md) | Who can do what, and how each guarantee is enforced |
 | [Architecture](docs/architecture.md) | Source layout, data model, storage backends, known limitations |
 | [Tests and scanning](docs/testing.md) | Test suite, coverage, CI security checks |

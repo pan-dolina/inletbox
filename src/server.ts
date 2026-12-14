@@ -6,6 +6,7 @@ import type { AppContext } from './http/context.js';
 import { log, setLogLevel } from './log.js';
 import { countAdmins } from './services/auth.js';
 import { runCleanup } from './services/cleanup.js';
+import { startExport } from './services/rsyncExport.js';
 import { createStorage } from './storage/index.js';
 
 export interface RunningServer { server: http.Server; ctx: AppContext; close: () => Promise<void> }
@@ -19,7 +20,9 @@ export async function startServer(env: NodeJS.ProcessEnv = process.env, listen: 
   migrate(db);
   const storage = createStorage(cfg);
   await storage.healthCheck();
-  const tusStore = storage.createTusStore({ expirationMs: cfg.incompleteUploadTtlMs });
+  // The store's own expiry counts from the start of an upload and would refuse one that is slow
+  // but alive; ours (runCleanup) counts from its last activity, so the store's stays off.
+  const tusStore = storage.createTusStore({ expirationMs: 0 });
   const ctx: AppContext = { cfg, db, storage, tusStore };
 
   const app = createApp(ctx);
@@ -58,12 +61,15 @@ export async function startServer(env: NodeJS.ProcessEnv = process.env, listen: 
     setTimeout(cleanupTick, 5_000).unref();
   }
 
+  const stopExport = cfg.storage === 'local' ? startExport(db, cfg) : async () => undefined;
+
   const close = async () => {
     if (cleanupTimer) clearInterval(cleanupTimer);
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
       server.closeAllConnections();
     });
+    await stopExport();
     db.close();
   };
   return { server, ctx, close };
