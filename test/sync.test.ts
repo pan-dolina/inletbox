@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { plainIp, sameAddress } from '../src/clientIp.js';
 import { parseRange } from '../src/http/sendFile.js';
 import { createAdmin, findAdminByUsername } from '../src/services/auth.js';
 import { runCleanup } from '../src/services/cleanup.js';
@@ -95,8 +96,13 @@ describe('download keys', () => {
   async function newKey(caseId: string): Promise<string> {
     const s = await app.adminLogin();
     const page = await (await adminPost(app, s, `/admin/cases/${caseId}/download-keys`, { days: '1' })).text();
-    const token = /Bearer ([A-Za-z0-9_-]{43})/.exec(page)?.[1];
+    // The key is in the file to save, and nowhere a command line would carry it.
+    const file = decodeURIComponent(/href="data:text\/plain;charset=utf-8,([^"]+)"/.exec(page)![1]!);
+    const token = /^header = "Authorization: Bearer ([A-Za-z0-9_-]{43})"$/m.exec(file)?.[1];
     expect(token).toBeTruthy();
+    expect(file).toContain(`url = "${app.ctx.cfg.publicUrl}/api/sync/aria2"`);
+    expect(page.split(token!)).toHaveLength(2);
+    expect(/<pre[^>]*>([^<]*)<\/pre>/.exec(page.slice(page.indexOf('id="sync"')))![1]).toContain('curl --config inletbox-key.txt');
     // Shown once: the next view of the page lists the key, not the token.
     const later = await (await fetch(`${app.base}/admin/cases/${caseId}`, { headers: { cookie: s.cookie } })).text();
     expect(later).toContain('/admin/download-keys/k_');
@@ -140,7 +146,7 @@ describe('download keys', () => {
     const db = app.ctx.db;
     const user = createAdmin(db, 'syncer', ADMIN_PASS, { role: 'user' });
     addCaseMember(db, c.id, user.id);
-    const { key, token } = createDownloadKey(db, { caseId: c.id, adminId: user.id, days: 1 });
+    const { key, token } = createDownloadKey(db, { caseId: c.id, adminId: user.id, days: 1, ip: '127.0.0.1' })!;
     const status = async () => (await fetch(`${app.base}/api/sync/aria2`, { headers: bearer(token) })).status;
     expect(await status()).toBe(200);
 
@@ -158,9 +164,69 @@ describe('download keys', () => {
     const s = await app.adminLogin();
     expect((await adminPost(app, s, `/admin/download-keys/${key.id}/revoke`)).status).toBe(303);
     expect(await status()).toBe(401);
-    const { token: second } = createDownloadKey(db, { caseId: c.id, adminId: user.id, days: 1 });
+    const { token: second } = createDownloadKey(db, { caseId: c.id, adminId: user.id, days: 1, ip: '127.0.0.1' })!;
     await adminPost(app, s, `/admin/users/${user.id}/password`);
     expect((await fetch(`${app.base}/api/sync/aria2`, { headers: bearer(second) })).status).toBe(401);
+  });
+
+  it('open only the chosen files when some are chosen', async () => {
+    const c = app.mkCase(); const l = app.mkLink(c.id);
+    const db = app.ctx.db;
+    const [one, two, three] = [await upload(l.token, 'x.bin', randomBytes(10)), await upload(l.token, 'X.bin', randomBytes(20)), await upload(l.token, 'y.bin', randomBytes(30))];
+    const foreign = await upload(app.mkLink(app.mkCase().id).token, 'foreign.bin', randomBytes(10));
+    const s = await app.adminLogin();
+    const create = (files: string[]) => {
+      const body = new URLSearchParams([['_csrf', s.csrf], ['days', '1'], ...files.map((f) => ['files', f])]);
+      return fetch(`${app.base}/admin/cases/${c.id}/download-keys`, { method: 'POST', redirect: 'manual', headers: { cookie: s.cookie, 'content-type': 'application/x-www-form-urlencoded' }, body });
+    };
+    const tokenOf = async (res: Response) => /Bearer ([A-Za-z0-9_-]{43})/.exec(decodeURIComponent(/href="data:([^"]+)"/.exec(await res.text())![1]!))![1]!;
+    expect((await create([one, foreign])).status).toBe(400);
+    expect((await create(['nonsense'])).status).toBe(400);
+
+    const token = await tokenOf(await create([two, three]));
+    const list = async (t: string) => (await (await fetch(`${app.base}/api/sync/aria2`, { headers: bearer(t) })).text());
+    const status = async (t: string, id: string) => (await fetch(`${app.base}/api/sync/files/${id}`, { headers: bearer(t) })).status;
+    expect((await list(token)).match(/out=.*/g)).toEqual([`out=X (${two}).bin`, 'out=y.bin']);
+    expect([await status(token, one), await status(token, two), await status(token, three)]).toEqual([404, 200, 200]);
+    const single = await tokenOf(await create([three]));
+    expect((await list(single)).match(/^http/gm)).toHaveLength(1);
+
+    // A file that arrives later is not part of the choice, and losing every chosen file opens nothing.
+    await upload(l.token, 'late.bin', randomBytes(10));
+    expect((await list(token)).match(/^http/gm)).toHaveLength(2);
+    db.prepare('DELETE FROM download_key_files').run();
+    expect(await list(token)).toBe('');
+    expect(await status(token, two)).toBe(404);
+  });
+
+  it('work only from the address of the browser session that made them', async () => {
+    const c = app.mkCase(); const l = app.mkLink(c.id);
+    const id = await upload(l.token, 'a.bin', randomBytes(10));
+    const token = await newKey(c.id);
+    const db = app.ctx.db;
+    const get = (p: string) => fetch(`${app.base}/api/sync/${p}`, { headers: bearer(token) });
+    expect((await get('aria2')).status).toBe(200);
+
+    // As if the key had been made elsewhere and carried here.
+    db.prepare('UPDATE download_keys SET ip = ? WHERE case_id = ?').run('203.0.113.9', c.id);
+    for (const p of ['aria2', `files/${id}`, 'aria2']) {
+      const res = await get(p);
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: string }).error).toBe('wrong_address');
+    }
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'sync.refused' AND case_id = ?").get(c.id)).toEqual({ n: 1 });
+    db.prepare('UPDATE download_keys SET ip = NULL WHERE case_id = ?').run(c.id);
+    expect((await get('aria2')).status).toBe(403);
+  });
+
+  it('compare addresses by IPv4 address or IPv6 /64', () => {
+    expect(plainIp('::ffff:192.0.2.1')).toBe('192.0.2.1');
+    expect(sameAddress('192.0.2.1', '::ffff:192.0.2.1')).toBe(true);
+    expect(sameAddress('192.0.2.1', '192.0.2.2')).toBe(false);
+    expect(sameAddress('2001:db8:0:1::5', '2001:0db8:0000:0001:aaaa:bbbb:cccc:dddd')).toBe(true);
+    expect(sameAddress('2001:db8:0:1::5', '2001:db8:0:2::5')).toBe(false);
+    expect(sameAddress('192.0.2.1', '2001:db8::1')).toBe(false);
+    for (const bad of ['', null, undefined, 'nonsense']) expect(sameAddress(bad, bad)).toBe(false);
   });
 
   it('need a recent confirmation and access to the case', async () => {
@@ -174,7 +240,7 @@ describe('download keys', () => {
     const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
     const csrf = /name="_csrf" value="([^"]+)"/.exec(await (await fetch(`${app.base}/admin`, { headers: { cookie } })).text())![1]!;
     expect((await adminPost(app, { cookie, csrf }, `/admin/cases/${c.id}/download-keys`, { days: '1' })).status).toBe(404);
-    const { key } = createDownloadKey(db, { caseId: c.id, adminId: findAdminByUsername(db, ADMIN_USER)!.id, days: 1 });
+    const { key } = createDownloadKey(db, { caseId: c.id, adminId: findAdminByUsername(db, ADMIN_USER)!.id, days: 1, ip: '127.0.0.1' })!;
     expect((await adminPost(app, { cookie, csrf }, `/admin/download-keys/${key.id}/revoke`)).status).toBe(404);
 
     const s = await app.adminLogin();

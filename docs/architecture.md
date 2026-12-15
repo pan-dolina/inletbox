@@ -49,7 +49,8 @@ Tables ([`migrations/`](../migrations/)):
 - `files` (id = storage key = tus id, case_id, link_id, original_name, upload_kind tus|direct,
   status uploading|complete|aborted|expired|missing|deleted, declared_size, reserved_bytes,
   size, sha256, client_ip, created_at, last_activity_at, completed_at, deleted_at)
-- `download_keys` (id, case_id, admin_id, token_hash, created_at, expires_at, revoked_at, last_used_at)
+- `download_keys` (id, case_id, admin_id, token_hash, created_at, expires_at, revoked_at, last_used_at, ip, selected)
+- `download_key_files` (key_id, file_id) — the files a key with `selected` opens
 - `audit_log` (ts, actor_type admin|link|system, actor_id, action, case_id, link_id, file_id, ip, details)
 
 Browser upload flow: `POST /api/tus` (Bearer) → `onUploadCreate` reserves quota in a

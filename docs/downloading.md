@@ -9,7 +9,7 @@ and later only what is new:
 | | Download key (HTTP) | rsync over SSH |
 |---|---|---|
 | Set up by | anyone working on the case, in the panel | the operator, on the server |
-| Scope | one case, 1–14 days | every case the account sees, until the key is removed |
+| Scope | one case or chosen files of it, 1–14 days | every case the account sees, until the key is removed |
 | Goes through | the reverse proxy, like the panel | its own port, meant for a VPN or internal network |
 | Recorded in | the audit log | the container's log |
 | Storage | local and S3 | local only |
@@ -23,18 +23,35 @@ When two files of a case share a name, the later one gets its id appended.
 ## Download key
 
 On the case page, under **Fetch the whole case**, choose how long the key should work and
-create it. The page then shows two commands, once:
+create it. The page then offers a key file, `inletbox-key.txt`, once. Save it in the folder
+the files should go to and run there:
 
 ```bash
-curl --fail -H "Authorization: Bearer <key>" -o inletbox.aria2 https://inletbox.example.com/api/sync/aria2
+curl --config inletbox-key.txt
 aria2c --input-file=inletbox.aria2 --continue=true --auto-file-renaming=false \
   --max-concurrent-downloads=2 --split=4 --max-connection-per-server=4
 ```
 
-Run them in the folder the files should go to. [aria2](https://aria2.github.io/) exists for
-Windows, macOS and Linux; in Windows PowerShell 5 write `curl.exe` instead of `curl`. Running both again resumes what was interrupted, skips what is
-complete and fetches what has arrived since. `inletbox.aria2` contains the key: delete it
-when you are done.
+The page adds `--disable-ipv6=true` when your browser arrived over IPv4.
+
+[aria2](https://aria2.github.io/) exists for Windows, macOS and Linux; in Windows PowerShell 5
+write `curl.exe` instead of `curl`. Running both commands again resumes what was interrupted,
+skips what is complete and fetches what has arrived since.
+
+To fetch only some files, open **Only selected files** and tick them before creating the key.
+That key then opens those files and nothing else. With none ticked it covers the whole case,
+files that arrive later included.
+
+The key is never part of a command, so it stays out of the shell history and the process
+list. It is in `inletbox-key.txt` and in `inletbox.aria2`: keep both to yourself and delete
+them when you are done.
+
+A key works only from the IP address of the browser session that created it (with IPv6, from
+the same /64 network), so a stolen copy is useless elsewhere. Create it on the computer that
+will download, or in the same network. From any other address the server answers `403
+wrong_address` and records `sync.refused` in the audit log. If your address changes, create a
+new key and run the commands again: finished files are kept and the rest resumes. This relies on
+the application seeing real client addresses, see `TRUST_PROXY` and [reverse proxy](reverse-proxy.md).
 
 A key stops working when it expires or is revoked, when the account that made it is
 disabled, is taken off the case or changes its password.

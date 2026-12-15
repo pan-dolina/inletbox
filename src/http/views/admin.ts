@@ -92,6 +92,8 @@ export interface CasePageData {
   files: AdminFileView[];
   /** Download keys that still work. */
   keys: DownloadKeyView[];
+  /** Where this request came from: what a new download key is tied to. */
+  clientIp: string;
   cfg: Config;
   /** People assigned to the case, and (for an administrator) who else could be. */
   members: CaseMember[];
@@ -205,26 +207,43 @@ export function casePage(v: AdminViewContext, d: CasePageData): string {
 function syncSection(v: AdminViewContext, d: CasePageData): SafeHtml {
   const t = translator(v.lang);
   const csrf = html`<input type="hidden" name="_csrf" value="${v.csrfToken}">`;
-  // Double quotes and one command per line, so the same text works in sh, cmd and PowerShell 7.
-  const commands = d.newKey ? [
-    `curl --fail -H "Authorization: Bearer ${d.newKey}" -o inletbox.aria2 ${d.cfg.publicUrl}/api/sync/aria2`,
-    'aria2c --input-file=inletbox.aria2 --continue=true --auto-file-renaming=false --max-concurrent-downloads=2 --split=4 --max-connection-per-server=4',
+  // The key travels in a curl config file, never in a command: a command line ends up in the
+  // shell history and in the process list. One text for sh, cmd and PowerShell.
+  // The site may answer on IPv4 and IPv6; both programs must use the one the browser used, or
+  // they would arrive from an address the key is not tied to.
+  const ipv4 = !d.clientIp.includes(':');
+  const keyFile = d.newKey ? [
+    `url = "${d.cfg.publicUrl}/api/sync/aria2"`, `header = "Authorization: Bearer ${d.newKey}"`, 'output = "inletbox.aria2"', ipv4 ? 'ipv4' : 'ipv6', 'fail', 'show-error', '',
   ].join('\n') : '';
+  const commands = [
+    'curl --config inletbox-key.txt',
+    `aria2c --input-file=inletbox.aria2 --continue=true --auto-file-renaming=false --max-concurrent-downloads=2 --split=4 --max-connection-per-server=4${ipv4 ? ' --disable-ipv6=true' : ''}`,
+  ].join('\n');
+  const complete = d.files.filter((f) => f.status === 'complete');
   return html`<section class="card${d.newKey ? ' highlight' : ''}" id="sync">
     <h2>${t('sync.title')}</h2>
     <p class="muted small">${t('sync.intro')}</p>
     ${d.newKey ? html`<p>${t('sync.created')}</p>
+      <p><a class="btn btn-primary" download="inletbox-key.txt" href="data:text/plain;charset=utf-8,${encodeURIComponent(keyFile)}">${t('sync.key_file')}</a></p>
       <div class="snippet"><div class="snippet-head"><button class="btn btn-small" type="button" data-copy>${t('common.copy')}</button></div><pre data-copy-source>${commands}</pre></div>` : ''}
     ${d.keys.length ? html`<table>
-      <thead><tr><th>${t('sync.created_by')}</th><th>${t('cases.col.created')}</th><th>${t('links.col.expires')}</th><th>${t('links.col.last_used')}</th><th></th></tr></thead>
+      <thead><tr><th>${t('sync.created_by')}</th><th>${t('cases.col.created')}</th><th>${t('links.col.expires')}</th><th>${t('links.col.last_used')}</th><th>${t('sessions.ip')}</th><th>${t('cases.col.files')}</th><th></th></tr></thead>
       <tbody>${d.keys.map((k) => html`<tr>
-        <td>${k.username}</td><td>${fmtDate(k.created_at, v.lang)}</td><td>${fmtDate(k.expires_at, v.lang)}</td><td>${fmtDate(k.last_used_at, v.lang)}</td>
+        <td>${k.username}</td><td>${fmtDate(k.created_at, v.lang)}</td><td>${fmtDate(k.expires_at, v.lang)}</td><td>${fmtDate(k.last_used_at, v.lang)}</td><td class="mono">${k.ip ?? ''}</td><td>${k.selected ? k.file_count : t('sync.all_files')}</td>
         <td><form method="post" action="/admin/download-keys/${k.id}/revoke" class="inline" data-confirm="${t('sync.revoke_confirm')}">${csrf}<button class="btn btn-danger" type="submit">${t('links.revoke')}</button></form></td>
       </tr>`)}</tbody>
     </table>` : ''}
-    <form method="post" action="/admin/cases/${d.case.id}/download-keys" class="row">${csrf}
-      <label>${t('sync.days')} <select name="days">${KEY_DAYS.map((n) => html`<option value="${n}"${n === 3 ? html` selected` : ''}>${n}</option>`)}</select></label>
-      <button class="btn" type="submit">${t('sync.create')}</button>
+    <p class="muted small">${t('sync.ip_note', { ip: d.clientIp })}</p>
+    <form method="post" action="/admin/cases/${d.case.id}/download-keys">${csrf}
+      ${complete.length ? html`<details>
+        <summary>${t('sync.only_selected')}</summary>
+        <p class="muted small">${t('sync.select_hint')}</p>
+        <ul class="file-picks">${complete.map((f) => html`<li><label><input type="checkbox" name="files" value="${f.id}"> <span>${f.original_name}</span> <span class="muted small">${f.size === null ? '' : formatSize(f.size)} · ${fmtDate(f.completed_at, v.lang)}</span></label></li>`)}</ul>
+      </details>` : ''}
+      <div class="row">
+        <label>${t('sync.days')} <select name="days">${KEY_DAYS.map((n) => html`<option value="${n}"${n === 3 ? html` selected` : ''}>${n}</option>`)}</select></label>
+        <button class="btn" type="submit">${t('sync.create')}</button>
+      </div>
     </form>
   </section>`;
 }

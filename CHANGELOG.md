@@ -10,6 +10,21 @@ The section for a version is what ends up in its
 reads it from this file, refuses to publish a tag that has no section here, and rewrites
 a published release's notes whenever its section changes on `main`.
 
+## [0.8.1] - 2026-12-15
+
+### Security
+
+- A download key works only from the IP address (IPv6: the /64 network) of the browser session
+  that created it. Use from elsewhere is refused and recorded in the audit log.
+- A new download key is handed over as a file to save (`inletbox-key.txt`) instead of inside a
+  command to paste. The commands on the case page no longer contain the key, which keeps it out of
+  the shell history and the process list.
+- Migration `007_download_key_limits` revokes the keys made with 0.8.0: create new ones.
+
+### Added
+
+- A download key can be limited to chosen files of a case; it then opens those and nothing else.
+
 ## [0.8.0] - 2026-12-14
 
 ### Added

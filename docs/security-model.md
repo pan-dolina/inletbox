@@ -12,7 +12,8 @@
 
 Two further credentials read files without a session, see [downloading](downloading.md).
 A **download key** opens the completed files of one case for at most 14 days; creating one
-needs a recent confirmation, only its hash is stored, and it is checked on every request
+needs a recent confirmation, only its hash is stored, it works only from the IP address of the session that created
+it, and it is checked on every request
 against what the account that made it may see now. An **SSH key** listed by the operator opens
 the same cases its account sees in the panel, read-only, through a container that runs
 without root and has no access to the database.

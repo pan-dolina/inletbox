@@ -29,6 +29,7 @@ import { t, type MessageKey } from '../i18n.js';
 import type { AppContext } from './context.js';
 import { BOUND_COOKIE, SESSION_COOKIE } from './context.js';
 import { csrfProtect, loginLimiter, requireAdmin, requireConfirmed, safeNext, sessionCookie } from './middleware.js';
+import { plainIp } from '../clientIp.js';
 import { sendFile } from './sendFile.js';
 import { adminNav, auditPage, casePage, casesPage, errorPage, usersPage, type UsersPageData, loginPage, type AdminViewContext } from './views/admin.js';
 import { confirmPage, securityPage, totpLoginPage, type SecurityPageData } from './views/security.js';
@@ -80,7 +81,8 @@ function sendJson(res: Response, status: number, body: { redirect?: string; erro
 
 export function adminRouter(ctx: AppContext): Router {
   const r = Router();
-  r.use(urlencoded({ extended: false, limit: '64kb' }));
+  // More parameters than the default 1000: a download key can be limited to that many ticked files.
+  r.use(urlencoded({ extended: false, limit: '64kb', parameterLimit: 5000 }));
   // One budget for password and second-factor failures.
   const loginFailures = loginLimiter(ctx);
 
@@ -557,7 +559,7 @@ export function adminRouter(ctx: AppContext): Router {
     const c = caseFor(req, caseId);
     if (!c) return sendError(req, res, 'error.not_found.title', 'error.case_missing');
     res.status(status).type('html').send(casePage(viewCtx(req), {
-      case: c, links: listLinksForCase(ctx.db, c.id), files: listFilesForCase(ctx.db, c.id), keys: listDownloadKeys(ctx.db, c.id), cfg: ctx.cfg,
+      case: c, links: listLinksForCase(ctx.db, c.id), files: listFilesForCase(ctx.db, c.id), keys: listDownloadKeys(ctx.db, c.id), clientIp: plainIp(req.ip ?? ''), cfg: ctx.cfg,
       members: caseMembers(ctx.db, c.id), assignable: assignableUsers(ctx.db, c.id), ...extra,
     }));
   }
@@ -668,8 +670,12 @@ export function adminRouter(ctx: AppContext): Router {
     if (!c) return renderCase(req, res, '');
     const days = Number(field(req, 'days'));
     if (!(KEY_DAYS as readonly number[]).includes(days)) return renderCase(req, res, c.id, { error: t(req.lang, 'error.invalid_expiry') }, 400);
-    const { key, token } = createDownloadKey(ctx.db, { caseId: c.id, adminId: req.session!.admin.id, days });
-    audit(ctx.db, { actorType: 'admin', actorId: req.session!.admin.id, action: 'download_key.create', caseId: c.id, ip: req.ip, details: { key: key.id, expires_at: key.expires_at } });
+    const raw = (req.body as Record<string, unknown>).files;
+    const fileIds = raw === undefined ? [] : [raw].flat().map(String);
+    const created = createDownloadKey(ctx.db, { caseId: c.id, adminId: req.session!.admin.id, days, ip: req.ip ?? '', fileIds });
+    if (!created) return renderCase(req, res, c.id, { error: t(req.lang, 'error.file_missing') }, 400);
+    const { key, token } = created;
+    audit(ctx.db, { actorType: 'admin', actorId: req.session!.admin.id, action: 'download_key.create', caseId: c.id, ip: req.ip, details: { key: key.id, expires_at: key.expires_at, ip: key.ip, files: fileIds.length || 'all' } });
     // Shown once, in this response; only its hash is stored.
     res.setHeader('Cache-Control', 'no-store');
     renderCase(req, res, c.id, { newKey: token });
