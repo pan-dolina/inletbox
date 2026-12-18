@@ -10,6 +10,21 @@ The section for a version is what ends up in its
 reads it from this file, refuses to publish a tag that has no section here, and rewrites
 a published release's notes whenever its section changes on `main`.
 
+## [0.8.2] - 2026-12-18
+
+### Security
+
+- The container image now takes Alpine's current security fixes when it is built instead of waiting
+  for a new base image. On amd64 this release brings busybox 1.38.0-r13, which closes
+  CVE-2026-38753, CVE-2026-38755 and CVE-2026-124747 (rated high) present in the 0.8.1 image. For
+  arm64, Alpine had not published that package when the fix was made.
+
+### Changed
+
+- Dependency updates: `helmet` 9.0.0, which sets the security headers, and the AWS SDK used for S3
+  storage to 3.1193. The headers the application sends were compared before and after and are the
+  same. Nothing changes for operators or link holders, and there is no migration.
+
 ## [0.8.1] - 2026-12-15
 
 ### Security
