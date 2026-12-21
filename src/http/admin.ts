@@ -29,11 +29,11 @@ import { otpauthUri } from '../totp.js';
 import { t, type MessageKey } from '../i18n.js';
 import type { AppContext } from './context.js';
 import { BOUND_COOKIE, SESSION_COOKIE } from './context.js';
-import { csrfProtect, loginLimiter, requireAdmin, requireConfirmed, safeNext, sessionCookie } from './middleware.js';
+import { csrfProtect, hasPendingForm, loginLimiter, requireAdmin, requireConfirmed, safeNext, sessionCookie, takePendingForm } from './middleware.js';
 import { plainIp } from '../clientIp.js';
 import { sendFile } from './sendFile.js';
 import { adminNav, auditPage, casePage, casesPage, errorPage, usersPage, type UsersPageData, loginPage, type AdminViewContext } from './views/admin.js';
-import { confirmPage, securityPage, totpLoginPage, type SecurityPageData } from './views/security.js';
+import { confirmPage, resumePage, securityPage, totpLoginPage, type SecurityPageData } from './views/security.js';
 
 function viewCtx(req: Request): AdminViewContext {
   const { admin } = req.session!;
@@ -266,9 +266,10 @@ export function adminRouter(ctx: AppContext): Router {
   function renderConfirm(req: Request, res: Response, error?: string, status = 200): void {
     const { admin } = req.session!;
     const step = secondStep(admin);
+    const next = safeNext(req.query.next ?? field(req, 'next'));
     res.status(status).type('html').send(confirmPage({
       lang: req.lang, nav: adminNav(viewCtx(req)), csrfToken: req.session!.csrfToken,
-      next: safeNext(req.query.next ?? field(req, 'next')), minutes: Math.round(ctx.cfg.reauthWindowMs / 60_000),
+      next, resumes: hasPendingForm(req.sessionId!, next), minutes: Math.round(ctx.cfg.reauthWindowMs / 60_000),
       passkey: step.passkey, codes: step.codes, password: !hasSecondFactor(admin), error,
     }));
   }
@@ -280,6 +281,23 @@ export function adminRouter(ctx: AppContext): Router {
 
   r.get('/confirm', (req, res) => renderConfirm(req, res));
 
+  /** Where to go once confirmed: back to the form that asked for it, if one is waiting, else `next`. */
+  const afterConfirm = (req: Request, next: string): string => {
+    if (hasPendingForm(req.sessionId!, next)) return `/admin/confirm/resume?next=${encodeURIComponent(next)}`;
+    // Confirmed for something else: a form left waiting from before is dropped, not kept for later.
+    takePendingForm(req.sessionId!, next);
+    return next;
+  };
+
+  // Sends the waiting form again, with this session's CSRF token, from the browser: it goes
+  // through every check a fresh submission would.
+  r.get('/confirm/resume', (req, res) => {
+    const next = safeNext(req.query.next);
+    const form = takePendingForm(req.sessionId!, next);
+    if (!form) return res.redirect(303, next);
+    res.type('html').send(resumePage({ lang: req.lang, nav: adminNav(viewCtx(req)), csrfToken: req.session!.csrfToken, form }));
+  });
+
   r.post('/confirm/code', loginFailures, (req, res) => {
     const result = verifyConfirmCode(ctx.db, req.session!.admin.id, field(req, 'code'));
     if (result !== 'ok') {
@@ -287,7 +305,7 @@ export function adminRouter(ctx: AppContext): Router {
       return renderConfirm(req, res, t(req.lang, result === 'locked' ? 'confirm.locked' : 'confirm.invalid'), 401);
     }
     confirmed(req, 'code');
-    res.redirect(303, safeNext(field(req, 'next')));
+    res.redirect(303, afterConfirm(req, safeNext(field(req, 'next'))));
   });
 
   // Only an account without a second factor confirms with its password: anyone else
@@ -299,7 +317,7 @@ export function adminRouter(ctx: AppContext): Router {
       return renderConfirm(req, res, t(req.lang, 'confirm.invalid'), 401);
     }
     confirmed(req, 'password');
-    res.redirect(303, safeNext(field(req, 'next')));
+    res.redirect(303, afterConfirm(req, safeNext(field(req, 'next'))));
   });
 
   r.post('/webauthn/confirm/options', (req, res) => {
@@ -319,7 +337,7 @@ export function adminRouter(ctx: AppContext): Router {
       return sendJson(res, 401, { error: t(req.lang, 'passkey.failed') });
     }
     confirmed(req, 'passkey');
-    sendJson(res, 200, { redirect: safeNext(req.query.next) });
+    sendJson(res, 200, { redirect: afterConfirm(req, safeNext(req.query.next)) });
   });
 
   const backToSecurity = () => '/admin/security';

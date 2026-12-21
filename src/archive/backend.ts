@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import { DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, HeadObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { AbortMultipartUploadCommand, DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, HeadObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import type { ArchiveConfig } from '../config.js';
 
@@ -50,10 +50,18 @@ export class S3ArchiveBackend implements ArchiveBackend {
       // A failed or aborted upload removes its parts: no half-written object, no billed leftovers.
       leavePartsOnError: false,
     });
-    const onAbort = () => { void upload.abort(); };
+    // Not upload.abort(): that rejects at once and removes the parts later, in the background, if at
+    // all. Ending the body instead fails the upload the ordinary way, which removes its parts first.
+    const onAbort = () => { body.destroy(new Error('archive upload aborted')); };
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
       await upload.done();
+    } catch (err) {
+      // Belt and braces: an unfinished multipart upload is invisible, and billed, until it is aborted.
+      if (upload.uploadId) {
+        await this.client.send(new AbortMultipartUploadCommand({ Bucket: this.cfg.bucket, Key: key, UploadId: upload.uploadId })).catch(() => undefined);
+      }
+      throw err;
     } finally {
       signal?.removeEventListener('abort', onAbort);
     }

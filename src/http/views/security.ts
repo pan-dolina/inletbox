@@ -41,7 +41,7 @@ export function totpLoginPage(lang: Lang, opts: { csrfToken: string; error?: str
 }
 
 /** Re-confirmation before a sensitive action, with whatever the account has: passkey, code, or password. */
-export function confirmPage(d: { lang: Lang; nav: SafeHtml; csrfToken: string; next: string; minutes: number; passkey: boolean; codes: boolean; password: boolean; error?: string }): string {
+export function confirmPage(d: { lang: Lang; nav: SafeHtml; csrfToken: string; next: string; resumes?: boolean; minutes: number; passkey: boolean; codes: boolean; password: boolean; error?: string }): string {
   const t = translator(d.lang);
   const csrf = html`<input type="hidden" name="_csrf" value="${d.csrfToken}"><input type="hidden" name="next" value="${d.next}">`;
   const parts: SafeHtml[] = [];
@@ -59,8 +59,30 @@ export function confirmPage(d: { lang: Lang; nav: SafeHtml; csrfToken: string; n
       <h1>${t('confirm.title')}</h1>
       ${d.error ? html`<div class="flash flash-error">${d.error}</div>` : ''}
       <p>${t('confirm.intro', { minutes: d.minutes })}</p>
-      <p class="muted small">${t('confirm.repeat')}</p>
+      <p class="muted small">${t(d.resumes ? 'confirm.resumes' : 'confirm.repeat')}</p>
       ${parts.map((p, i) => (i > 0 ? html`<p class="muted small">${t('common.or')}</p>${p}` : p))}
+    </section>`,
+  });
+}
+
+/**
+ * After a confirmation: the form that was waiting for it, sent again by /static/resume.js, or by
+ * the button when scripts are off. Only ever a POST to a panel path (`action` is the path the
+ * form was first sent to, which passed the panel's own routing).
+ */
+export function resumePage(d: { lang: Lang; nav: SafeHtml; csrfToken: string; form: { action: string; fields: Array<[string, string]> } }): string {
+  const t = translator(d.lang);
+  const action = d.form.action.startsWith('/admin/') ? d.form.action : '/admin';
+  return layout({
+    lang: d.lang, title: t('confirm.resume_title'), nav: d.nav, path: '/admin/confirm/resume',
+    scripts: ['/static/resume.js'],
+    body: html`<section class="card narrow">
+      <h1>${t('confirm.resume_title')}</h1>
+      <form method="post" action="${action}" data-resume><input type="hidden" name="_csrf" value="${d.csrfToken}">
+        ${d.form.fields.map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`)}
+        <p>${t('confirm.resume_text')}</p>
+        <button class="btn btn-primary" type="submit">${t('confirm.resume_button')}</button>
+      </form>
     </section>`,
   });
 }

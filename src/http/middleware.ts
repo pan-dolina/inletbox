@@ -147,8 +147,49 @@ export function requireConfirmed(back: (req: Request) => string): RequestHandler
     const until = req.session?.confirmedUntil;
     if (until && until > new Date().toISOString()) return next();
     const target = req.method === 'GET' || req.method === 'HEAD' ? req.originalUrl : back(req);
+    if (req.method === 'POST' && req.sessionId) savePendingForm(req, target);
     res.redirect(303, `/admin/confirm?next=${encodeURIComponent(target)}`);
   };
+}
+
+// ---------------------------------------------------------------------------
+// A form sent when its confirmation had run out is kept, so that it can be sent again once the
+// person has confirmed, instead of being lost with everything typed into it. In memory, per
+// session, for a quarter of an hour: nothing of it is written anywhere, and a restart forgets it.
+// ---------------------------------------------------------------------------
+
+export interface PendingForm { action: string; back: string; fields: Array<[string, string]> }
+const PENDING_TTL_MS = 15 * 60_000;
+const pendingForms = new Map<string, PendingForm & { at: number }>();
+
+function savePendingForm(req: Request, back: string): void {
+  if (!req.is('application/x-www-form-urlencoded') || !req.body || typeof req.body !== 'object') return;
+  const fields: Array<[string, string]> = [];
+  for (const [name, value] of Object.entries(req.body as Record<string, unknown>)) {
+    if (name === '_csrf') continue;
+    for (const v of Array.isArray(value) ? value : [value]) if (typeof v === 'string') fields.push([name, v]);
+  }
+  const now = Date.now();
+  for (const [id, p] of pendingForms) if (now - p.at > PENDING_TTL_MS) pendingForms.delete(id);
+  pendingForms.set(req.sessionId!, { action: req.originalUrl, back, fields, at: now });
+}
+
+/**
+ * The form waiting for this session's confirmation, removed as it is taken. Only when the
+ * confirmation was asked for that form (`next` is where it came from): a form abandoned earlier
+ * must not go out behind a later, unrelated confirmation.
+ */
+export function takePendingForm(sessionId: string, next: string): PendingForm | null {
+  const p = pendingForms.get(sessionId);
+  if (!p) return null;
+  pendingForms.delete(sessionId);
+  if (Date.now() - p.at > PENDING_TTL_MS || p.back !== next) return null;
+  return { action: p.action, back: p.back, fields: p.fields };
+}
+
+export function hasPendingForm(sessionId: string, next: string): boolean {
+  const p = pendingForms.get(sessionId);
+  return !!p && Date.now() - p.at <= PENDING_TTL_MS && p.back === next;
 }
 
 /** Only a path inside the panel is a place to go back to. */

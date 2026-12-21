@@ -10,6 +10,19 @@ The section for a version is what ends up in its
 reads it from this file, refuses to publish a tag that has no section here, and rewrites
 a published release's notes whenever its section changes on `main`.
 
+## [0.9.1] - 2026-12-21
+
+### Fixed
+
+- A form sent when the confirmation for sensitive actions had run out (after `REAUTH_WINDOW_MINUTES`) was
+  lost: after entering the code, passkey or password you were back on the case page and, for example, the
+  link you had just filled in was not created. The form is now kept for a quarter of an hour, in memory
+  and only for that session, and sent again by itself once you have confirmed. A form left waiting is
+  dropped when you confirm for something else. This covers new links, download keys, archiving and
+  account management.
+- Archive: an upload stopped in the middle (the server shutting down during a run) could leave its parts
+  behind in the bucket. They are now removed before the run stops.
+
 ## [0.9.0] - 2026-12-21
 
 ### Added
