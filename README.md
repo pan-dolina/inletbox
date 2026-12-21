@@ -46,14 +46,15 @@ previewed, and there are no public download links.
 
 | | |
 |---|---|
-| **Uploads** | Drag and drop in the browser; `curl -T`; a resumable shell script; resumable uploads ([tus](https://tus.io)) on both storage backends |
+| **Uploads** | Drag and drop in the browser, three files at a time; `curl -T`; a resumable shell script; resumable uploads ([tus](https://tus.io)) on both storage backends; an unfinished upload is removed only after 24 hours without data, however long ago it started |
 | **Links** | One link per recipient, each with its own expiry, revocation, maximum file size, file count and total quota; quotas hold under concurrent uploads |
+| **Downloads** | From the panel, one file at a time, resumable; a whole case or chosen files at once with a download key for [aria2](https://aria2.github.io/), valid 1–14 days and only from your browser's IP address; optional read-only rsync over SSH for a VPN ([fetching whole cases](docs/downloading.md)) |
 | **Accounts** | `admin` and `user` roles, users assigned per case, generated temporary passwords, disable or delete accounts |
 | **Sign-in** | Passwords hashed with scrypt; a passkey or an authenticator app as the second factor, with recovery codes, can be required for everyone; sensitive actions ask for a fresh confirmation |
 | **Sessions** | List and end your own sessions; bound to the device's key in browsers that support it ([DBSC](https://w3c.github.io/webappsec-dbsc/)), so a copied cookie stops working within minutes |
 | **Storage** | Local disk or any S3-compatible bucket (AWS, MinIO, …); incomplete uploads and orphaned files cleaned up automatically; closed cases can be moved to an external bucket, encrypted, and stay downloadable ([archiving](docs/archive.md)) |
-| **Audit** | Logins, link activity, uploads, downloads and deletions are logged with the client IP |
-| **Interface** | All 24 official EU languages, light and dark theme, your own name, logo and colours |
+| **Audit** | Logins, link activity, uploads, downloads, download keys, archiving and deletions are logged with the client IP |
+| **Interface** | All 24 official EU languages, light and dark theme, times in the browser's time zone, your own name, logo and colours |
 | **Footprint** | Node.js + SQLite, no native modules, no external database |
 
 ## Quick start
