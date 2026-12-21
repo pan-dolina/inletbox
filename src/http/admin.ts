@@ -21,6 +21,7 @@ import {
 } from '../services/users.js';
 import { createCase, getCase, listCases, updateCase, type Case } from '../services/cases.js';
 import { discardUploadData } from '../services/cleanup.js';
+import { caseArchiveView, deleteFileData, fileDataExists, isArchiving, requestArchive } from '../services/archive.js';
 import { failUpload, getFile, listFilesForCase, listUploadingForLink, markDeleted } from '../services/files.js';
 import { createLink, getLink, listLinksForCase, revokeLink } from '../services/links.js';
 import { createDownloadKey, getDownloadKey, KEY_DAYS, listDownloadKeys, revokeDownloadKey, revokeDownloadKeysOf } from '../services/downloadKeys.js';
@@ -560,7 +561,8 @@ export function adminRouter(ctx: AppContext): Router {
     if (!c) return sendError(req, res, 'error.not_found.title', 'error.case_missing');
     res.status(status).type('html').send(casePage(viewCtx(req), {
       case: c, links: listLinksForCase(ctx.db, c.id), files: listFilesForCase(ctx.db, c.id), keys: listDownloadKeys(ctx.db, c.id), clientIp: plainIp(req.ip ?? ''), cfg: ctx.cfg,
-      members: caseMembers(ctx.db, c.id), assignable: assignableUsers(ctx.db, c.id), ...extra,
+      members: caseMembers(ctx.db, c.id), assignable: assignableUsers(ctx.db, c.id),
+      archive: ctx.archive ? caseArchiveView(ctx.db, c.id) : null, ...extra,
     }));
   }
 
@@ -589,6 +591,8 @@ export function adminRouter(ctx: AppContext): Router {
     if (!id) return renderCase(req, res, '');
     if (!caseFor(req, id)) return renderCase(req, res, '');
     const status = field(req, 'status') === 'closed' ? 'closed' : 'open';
+    // Files may not arrive while they are being moved away: the run would never end, or miss them.
+    if (status === 'open' && isArchiving(ctx.db, id)) return renderCase(req, res, id, { error: t(req.lang, 'archive.reopen_blocked') }, 409);
     const c = updateCase(ctx.db, id, { status });
     if (!c) return renderCase(req, res, '');
     audit(ctx.db, { actorType: 'admin', actorId: req.session!.admin.id, action: status === 'closed' ? 'case.close' : 'case.reopen', caseId: id, ip: req.ip });
@@ -645,7 +649,7 @@ export function adminRouter(ctx: AppContext): Router {
     const id = validId(param(req, 'id'));
     const file = id ? getFile(ctx.db, id) : null;
     if (!file || file.status !== 'complete' || !caseFor(req, file.case_id)) return sendError(req, res, 'error.not_found.title', 'error.file_missing');
-    if (!(await ctx.storage.stat(file.id))) return sendError(req, res, 'error.storage_missing.title', 'error.storage_missing', 410);
+    if (!(await fileDataExists(ctx, file))) return sendError(req, res, 'error.storage_missing.title', 'error.storage_missing', 410);
     audit(ctx.db, { actorType: 'admin', actorId: req.session!.admin.id, action: 'file.download', caseId: file.case_id, linkId: file.link_id, fileId: file.id, ip: req.ip });
     await sendFile(ctx, req, res, file);
   });
@@ -655,10 +659,30 @@ export function adminRouter(ctx: AppContext): Router {
     const file = id ? getFile(ctx.db, id) : null;
     if (!file || !caseFor(req, file.case_id)) return sendError(req, res, 'error.not_found.title', 'error.file_not_exist');
     if (markDeleted(ctx.db, file.id)) {
-      await ctx.storage.delete(file.id);
+      await deleteFileData(ctx, file);
       audit(ctx.db, { actorType: 'admin', actorId: req.session!.admin.id, action: 'file.delete', caseId: file.case_id, linkId: file.link_id, fileId: file.id, ip: req.ip, details: { name: file.original_name, size: file.size } });
     }
     res.redirect(303, `/admin/cases/${file.case_id}`);
+  });
+
+  // ---- archive ----------------------------------------------------------------
+  // Moving a case away deletes the local copies, so only an administrator may start it, after a
+  // recent confirmation, and only with the box ticked that says so.
+  r.post('/cases/:id/archive', adminsOnly, requireConfirmed(backToCase), (req, res) => {
+    const id = validId(param(req, 'id'));
+    const c = id ? caseFor(req, id) : null;
+    if (!c) return renderCase(req, res, '');
+    if (!ctx.archive) return renderCase(req, res, c.id, { error: t(req.lang, 'archive.not_configured') }, 400);
+    if (field(req, 'confirm') !== 'yes') return renderCase(req, res, c.id, { error: t(req.lang, 'archive.confirm_required') }, 400);
+    const result = requestArchive(ctx.db, c.id, req.session!.admin.id);
+    if (result === 'not_closed') return renderCase(req, res, c.id, { error: t(req.lang, 'archive.not_closed') }, 400);
+    if (result === 'nothing') return renderCase(req, res, c.id, { error: t(req.lang, 'archive.nothing') }, 400);
+    if (result === 'started') {
+      const v = caseArchiveView(ctx.db, c.id);
+      audit(ctx.db, { actorType: 'admin', actorId: req.session!.admin.id, action: 'case.archive', caseId: c.id, ip: req.ip, details: { files: v.files - v.archived, bytes: v.bytes - v.archivedBytes } });
+      ctx.archiver.kick();
+    }
+    res.redirect(303, `/admin/cases/${c.id}#archive`);
   });
 
   // ---- download keys --------------------------------------------------------

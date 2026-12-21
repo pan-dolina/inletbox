@@ -10,6 +10,31 @@ The section for a version is what ends up in its
 reads it from this file, refuses to publish a tag that has no section here, and rewrites
 a published release's notes whenever its section changes on `main`.
 
+## [0.9.0] - 2026-12-21
+
+### Added
+
+- Closed cases can be moved to an external S3 bucket (any S3-compatible store), off unless
+  `ARCHIVE_S3_BUCKET` and `ARCHIVE_ENCRYPTION_KEY` are set. An administrator starts it per case,
+  after ticking a box that the files will be deleted from the server. Each file is encrypted by
+  inletbox (AES-256-GCM, a key derived per file from `ARCHIVE_ENCRYPTION_KEY`), uploaded, checked,
+  by default read back in full, and only then deleted locally. A failure keeps the local copy and
+  shows the reason on the case, with a button to try again. A restart resumes a run. Archived files
+  stay in the panel and are still downloaded through it and through download keys, byte ranges and
+  resumed downloads included. The provider never sees file or case names. See
+  [docs/archive.md](docs/archive.md). **Keep a copy of `ARCHIVE_ENCRYPTION_KEY` off the server:
+  without it the archive cannot be read.**
+- `node dist/cli.js archive-key` prints a new key, `node dist/cli.js archive-verify <case id>` reads
+  every archived file of a case back and checks it.
+- Files sent by resumable upload get their SHA-256 when they are archived, so the aria2 list carries
+  a checksum for them too.
+
+### Changed
+
+- Migration `008_archive` adds the archive columns to `files` and `cases`. It runs at startup and
+  changes nothing for existing data.
+- A case cannot be reopened while it is being archived.
+
 ## [0.8.2] - 2026-12-18
 
 ### Security

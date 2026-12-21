@@ -35,6 +35,8 @@ export interface Config {
     forcePathStyle: boolean;
     partSize: number;
   };
+  /** External S3 bucket that closed cases can be moved to, encrypted by inletbox; null = off. */
+  archive: ArchiveConfig | null;
   maxFileBytes: number;
   uploadChunkBytes: number;
   incompleteUploadTtlMs: number;
@@ -51,6 +53,57 @@ export interface Config {
   tokenFailureRateLimitPer15Min: number;
   publicRateLimitPerMinute: number;
   logLevel: 'debug' | 'info' | 'warn' | 'error';
+}
+
+export interface ArchiveConfig {
+  endpoint?: string;
+  region: string;
+  bucket: string;
+  /** Prepended to every object key; empty or ending in "/". */
+  prefix: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  forcePathStyle: boolean;
+  /** 32 bytes. Every archived file is encrypted with a key derived from it. */
+  encryptionKey: Buffer;
+  /** 'full' reads each file back and checks it before the local copy is deleted; 'size' only compares sizes. */
+  verify: 'full' | 'size';
+}
+
+/** ARCHIVE_ENCRYPTION_KEY: 32 random bytes as base64 (what `cli archive-key` prints) or 64 hex digits. */
+export function parseArchiveKey(raw: string): Buffer {
+  const v = raw.trim();
+  const key = /^[0-9a-fA-F]{64}$/.test(v) ? Buffer.from(v, 'hex') : /^[A-Za-z0-9+/]{43}=?$/.test(v) ? Buffer.from(v, 'base64') : null;
+  if (!key || key.length !== 32) throw new Error('ARCHIVE_ENCRYPTION_KEY must be 32 bytes, base64 or hex: generate one with `node dist/cli.js archive-key`');
+  return key;
+}
+
+function loadArchive(env: NodeJS.ProcessEnv): ArchiveConfig | null {
+  const bucket = env.ARCHIVE_S3_BUCKET?.trim();
+  if (!bucket) {
+    if (env.ARCHIVE_ENCRYPTION_KEY) throw new Error('ARCHIVE_ENCRYPTION_KEY is set but ARCHIVE_S3_BUCKET is not');
+    return null;
+  }
+  if (!env.ARCHIVE_ENCRYPTION_KEY) throw new Error('ARCHIVE_ENCRYPTION_KEY is required when ARCHIVE_S3_BUCKET is set');
+  let prefix = (env.ARCHIVE_S3_PREFIX ?? 'inletbox/').trim().replace(/^\/+/, '');
+  if (prefix && !prefix.endsWith('/')) prefix += '/';
+  if (!/^[A-Za-z0-9._/-]*$/.test(prefix) || prefix.includes('//') || prefix.split('/').some((p) => p === '..' || p === '.')) {
+    throw new Error('ARCHIVE_S3_PREFIX may contain only letters, digits, ".", "_", "-" and single "/"');
+  }
+  const verify = (env.ARCHIVE_VERIFY || 'full').toLowerCase();
+  if (verify !== 'full' && verify !== 'size') throw new Error('ARCHIVE_VERIFY must be "full" or "size"');
+  return {
+    endpoint: env.ARCHIVE_S3_ENDPOINT || undefined,
+    region: env.ARCHIVE_S3_REGION || 'us-east-1',
+    bucket,
+    prefix,
+    accessKeyId: env.ARCHIVE_S3_ACCESS_KEY_ID || undefined,
+    secretAccessKey: env.ARCHIVE_S3_SECRET_ACCESS_KEY || undefined,
+    // An outside provider usually wants virtual-hosted style; MinIO and some others need path style.
+    forcePathStyle: bool(env, 'ARCHIVE_S3_FORCE_PATH_STYLE', false),
+    encryptionKey: parseArchiveKey(env.ARCHIVE_ENCRYPTION_KEY),
+    verify,
+  };
 }
 
 const SIZE_UNITS: Record<string, number> = {
@@ -186,6 +239,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       forcePathStyle: bool(env, 'S3_FORCE_PATH_STYLE', true),
       partSize: s3PartSize,
     },
+    archive: loadArchive(env),
     maxFileBytes,
     uploadChunkBytes,
     incompleteUploadTtlMs: num(env, 'INCOMPLETE_UPLOAD_TTL_HOURS', 24) * 3600_000,

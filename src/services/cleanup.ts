@@ -8,6 +8,8 @@ import { purgeExpiredSessions } from './auth.js';
 import { failUpload, listCompleteFiles, listStaleUploads, liveStorageKeys, markMissing, type FileRow } from './files.js';
 
 export interface CleanupDeps { db: Db; cfg: Config; storage: StorageBackend; tusStore: DataStore }
+// Archived files are not checked here: their local copy is meant to be gone, and listing a remote
+// bucket every half hour would cost money for nothing. `cli archive-verify` checks them on demand.
 
 export interface CleanupReport { staleUploads: number; missingFiles: number; orphans: number; sessions: number }
 

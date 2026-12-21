@@ -6,7 +6,7 @@
 
 | Who | Can | Cannot |
 |---|---|---|
-| **Administrator** (cookie session, optional second factor) | everything a user can, in **every** case; create, disable and delete accounts, change roles, issue new passwords, remove a lost second factor; assign users to cases; read the audit log | change their own role, disable or delete themselves |
+| **Administrator** (cookie session, optional second factor) | everything a user can, in **every** case; move a closed case to the external archive; create, disable and delete accounts, change roles, issue new passwords, remove a lost second factor; assign users to cases; read the audit log | change their own role, disable or delete themselves |
 | **User** (cookie session, optional second factor) | in the cases they are **assigned** to: edit/close cases; generate and revoke links, set their expiry and limits; inspect metadata; download and delete files; assign other users to the case and unassign them. Create new cases (and are assigned to them) | see or open any other case — it answers `404`, exactly like one that does not exist; unassign themselves; manage accounts; read the audit log |
 | **Link holder** (token) | upload files (browser, curl, tus); see the list and status of files uploaded through **that** link | download or preview any file, including their own; delete or overwrite completed files; see files of other links; reach the admin panel |
 

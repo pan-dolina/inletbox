@@ -7,6 +7,7 @@ import type { CaseMember, UserSummary } from '../../services/users.js';
 import type { Case, CaseSummary } from '../../services/cases.js';
 import { KEY_DAYS, type DownloadKeyView } from '../../services/downloadKeys.js';
 import type { AdminFileView } from '../../services/files.js';
+import type { CaseArchiveView } from '../../services/archive.js';
 import type { Link, LinkUsage } from '../../services/links.js';
 import { linkState } from '../../services/links.js';
 import { fmtDate, html, layout, raw, tHtml, type SafeHtml } from '../html.js';
@@ -98,6 +99,8 @@ export interface CasePageData {
   /** People assigned to the case, and (for an administrator) who else could be. */
   members: CaseMember[];
   assignable: CaseMember[];
+  /** Null when no archive is configured. */
+  archive: CaseArchiveView | null;
   newLink?: { label: string; url: string };
   /** A download key just created, shown this once. */
   newKey?: string;
@@ -185,7 +188,7 @@ export function casePage(v: AdminViewContext, d: CasePageData): string {
             <td class="filename">${f.original_name}</td>
             <td>${f.link_label}</td>
             <td>${f.size != null ? formatSize(f.size) : f.declared_size != null ? html`<span class="muted">${t('files.declared', { size: formatSize(f.declared_size) })}</span>` : '—'}</td>
-            <td><span class="badge badge-${f.status}">${fileStatus(t, f.status)}</span></td>
+            <td><span class="badge badge-${f.status}">${fileStatus(t, f.status)}</span>${f.archive_key && f.status === 'complete' ? html` <span class="badge badge-archived" title="${t('archive.badge_title')}">${t('archive.badge')}</span>` : ''}</td>
             <td>${fmtDate(f.completed_at ?? f.created_at, v.lang)}</td>
             <td class="mono small">${f.sha256 ? f.sha256.slice(0, 12) + '…' : '—'}</td>
             <td class="nowrap">
@@ -197,10 +200,46 @@ export function casePage(v: AdminViewContext, d: CasePageData): string {
         <p class="muted small">${t('files.untrusted')}</p>
       </section>
 
+      ${archiveSection(v, d)}
+
       ${syncSection(v, d)}
 
       ${membersSection(v, d)}`,
   });
+}
+
+/** Moving a closed case to the external archive, and how far that has got. */
+function archiveSection(v: AdminViewContext, d: CasePageData): SafeHtml | string {
+  const a = d.archive;
+  if (!a) return '';
+  const t = translator(v.lang);
+  const c = d.case;
+  const left = a.files - a.archived;
+  const progress = t('archive.progress', { done: String(a.archived), total: String(a.files), size: formatSize(a.archivedBytes), totalSize: formatSize(a.bytes) });
+  let body: SafeHtml | string;
+  if (a.state === 'running') {
+    body = html`<p><span class="badge badge-uploading">${t('archive.state.running')}</span> ${progress}</p><p class="muted small">${t('archive.running_hint')}</p>`;
+  } else if (a.files > 0 && left === 0) {
+    body = html`<p><span class="badge badge-archived">${t('archive.badge')}</span> ${t('archive.all_done', { size: formatSize(a.bytes) })}</p>`;
+  } else if (c.status !== 'closed') {
+    body = html`<p class="muted">${a.archived ? html`${progress} ` : ''}${t('archive.close_first')}</p>`;
+  } else if (a.files === 0) {
+    body = html`<p class="muted">${t('archive.no_files')}</p>`;
+  } else if (v.role !== 'admin') {
+    body = html`<p class="muted">${a.archived ? html`${progress} ` : ''}${t('archive.admins_only')}</p>`;
+  } else {
+    body = html`${a.archived ? html`<p>${progress}</p>` : ''}
+      <form method="post" action="/admin/cases/${c.id}/archive"><input type="hidden" name="_csrf" value="${v.csrfToken}">
+        <p>${t('archive.explain', { count: String(left), size: formatSize(a.bytes - a.archivedBytes) })}</p>
+        <label class="check"><input type="checkbox" name="confirm" value="yes" required> <span>${t('archive.confirm')}</span></label>
+        <button class="btn btn-primary" type="submit">${t(a.state === 'failed' ? 'archive.retry' : 'archive.start')}</button>
+      </form>`;
+  }
+  return html`<section class="card" id="archive">
+    <h2>${t('archive.title')}</h2>
+    ${a.state === 'failed' ? html`<p class="flash flash-error">${t('archive.failed', { error: a.error ?? '' })}</p>` : ''}
+    ${body}
+  </section>`;
 }
 
 /** Fetching the whole case with a program: download keys, and the commands for a new one. */

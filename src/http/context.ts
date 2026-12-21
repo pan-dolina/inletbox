@@ -3,6 +3,7 @@ import type { Config } from '../config.js';
 import type { Db } from '../db.js';
 import type { Lang } from '../i18n.js';
 import type { StorageBackend } from '../storage/index.js';
+import type { Archive, Archiver } from '../services/archive.js';
 import type { Session } from '../services/auth.js';
 import type { ResolvedLink } from '../services/links.js';
 
@@ -11,6 +12,9 @@ export interface AppContext {
   db: Db;
   storage: StorageBackend;
   tusStore: DataStore;
+  /** The external archive, or null when ARCHIVE_S3_BUCKET is not set. */
+  archive: Archive | null;
+  archiver: Archiver;
 }
 
 // Request-scoped data attached by middleware.

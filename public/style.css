@@ -156,7 +156,7 @@ table.audit td.details > span { display: inline-block; max-width: 24rem; white-s
 .badge-open, .badge-active, .badge-complete { background: var(--badge-ok-bg); color: var(--badge-ok-text); }
 .badge-closed, .badge-revoked, .badge-deleted, .badge-aborted, .badge-disabled { background: var(--badge-bad-bg); color: var(--badge-bad-text); }
 .badge-pending, .badge-expired, .badge-case_closed, .badge-missing { background: var(--badge-warn-bg); color: var(--badge-warn-text); }
-.badge-uploading, .badge-role-admin { background: var(--badge-info-bg); color: var(--badge-info-text); }
+.badge-uploading, .badge-role-admin, .badge-archived { background: var(--badge-info-bg); color: var(--badge-info-text); }
 
 .muted { color: var(--muted); }
 .small { font-size: .85rem; }
@@ -171,6 +171,8 @@ table.audit td.details > span { display: inline-block; max-width: 24rem; white-s
 .file-picks label { display: flex; align-items: baseline; gap: .5rem; margin: 0; padding: .2rem 0; font-weight: 400; cursor: pointer; }
 .file-picks input { width: auto; flex: none; }
 .file-picks label > span:first-of-type { word-break: break-word; }
+label.check { display: flex; align-items: baseline; gap: .5rem; color: var(--text); font-size: inherit; cursor: pointer; }
+label.check input { width: auto; flex: none; margin: 0; }
 .snippet { margin-bottom: .8rem; }
 .snippet-head { display: flex; justify-content: space-between; align-items: center; font-size: .85rem; color: var(--muted); margin-bottom: .3rem; }
 

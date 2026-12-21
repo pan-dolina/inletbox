@@ -5,8 +5,14 @@
  *   migrate                                       apply pending migrations
  *   cleanup [--ttl-hours N]                       run the housekeeping job once
  *   disable-totp <username>                       remove every second factor: TOTP and passkeys (lost device)
+ *   archive-key                                   print a new random ARCHIVE_ENCRYPTION_KEY
+ *   archive-verify <case id>                      read every archived file of a case back and check it
  */
+import { randomBytes } from 'node:crypto';
 import readline from 'node:readline';
+import { S3ArchiveBackend } from './archive/backend.js';
+import { archiveFromConfig, verifyArchived } from './services/archive.js';
+import type { FileRow } from './services/files.js';
 import { loadConfig } from './config.js';
 import { migrate, openDatabase } from './db.js';
 import { log, setLogLevel } from './log.js';
@@ -50,6 +56,11 @@ async function readPassword(prompt: string, fromStdin: boolean): Promise<string>
 }
 
 async function main(argv: string[]): Promise<void> {
+  // Needs no configuration: it is how part of the configuration is made.
+  if (argv[0] === 'archive-key') {
+    console.log(randomBytes(32).toString('base64'));
+    return;
+  }
   const cfg = loadConfig();
   setLogLevel('warn');
   const [cmd, ...rest] = argv;
@@ -95,8 +106,31 @@ async function main(argv: string[]): Promise<void> {
       console.log(JSON.stringify(report));
       break;
     }
+    case 'archive-verify': {
+      setLogLevel(cfg.logLevel);
+      const caseId = rest.find((a) => !a.startsWith('--'));
+      if (!caseId) throw new Error('usage: archive-verify <case id>');
+      if (!cfg.archive) throw new Error('No archive is configured (ARCHIVE_S3_BUCKET)');
+      const archive = archiveFromConfig(cfg, new S3ArchiveBackend(cfg.archive));
+      const deps = { db, storage: createStorage(cfg), archive };
+      const files = db.prepare(`SELECT * FROM files WHERE case_id = ? AND status = 'complete' AND archive_key IS NOT NULL ORDER BY created_at`).all(caseId) as unknown as FileRow[];
+      let bad = 0;
+      for (const f of files) {
+        try {
+          const digest = await verifyArchived(deps, f);
+          if (f.sha256 && f.sha256 !== digest) throw new Error('SHA-256 differs from the recorded one');
+          console.log(`ok      ${f.id} ${f.size} bytes`);
+        } catch (err) {
+          bad++;
+          console.log(`FAILED  ${f.id} ${(err as Error).message}`);
+        }
+      }
+      console.log(`${files.length - bad} of ${files.length} archived files verified.`);
+      if (bad) process.exitCode = 1;
+      break;
+    }
     default:
-      console.error('usage: cli <create-admin|reset-password|disable-totp|migrate|cleanup> ...');
+      console.error('usage: cli <create-admin|reset-password|disable-totp|migrate|cleanup|archive-key|archive-verify> ...');
       process.exitCode = 2;
   }
   db.close();

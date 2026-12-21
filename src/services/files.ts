@@ -10,6 +10,8 @@ export interface FileRow {
   id: string; case_id: string; link_id: string; original_name: string; upload_kind: 'tus' | 'direct'; status: FileStatus;
   declared_size: number | null; reserved_bytes: number; size: number | null; sha256: string | null; client_ip: string | null;
   created_at: string; completed_at: string | null; deleted_at: string | null; last_activity_at: string | null;
+  /** Set once the file has been moved to the external archive; its local copy is then gone. */
+  archive_key?: string | null; archived_at?: string | null;
 }
 
 export type LimitCode = 'file_too_large' | 'too_many_files' | 'quota_exceeded';
@@ -115,7 +117,7 @@ export function failUpload(db: Db, fileId: string, status: 'aborted' | 'expired'
 }
 
 export function markMissing(db: Db, fileId: string): void {
-  db.prepare(`UPDATE files SET status = 'missing' WHERE id = ? AND status = 'complete'`).run(fileId);
+  db.prepare(`UPDATE files SET status = 'missing' WHERE id = ? AND status = 'complete' AND archive_key IS NULL`).run(fileId);
 }
 
 export function markDeleted(db: Db, fileId: string): boolean {
@@ -162,11 +164,13 @@ export function listUploadingForLink(db: Db, linkId: string): FileRow[] {
   return db.prepare(`SELECT * FROM files WHERE status = 'uploading' AND link_id = ?`).all(linkId) as unknown as FileRow[];
 }
 
+/** Complete files whose bytes are in local storage (not in the archive). */
 export function listCompleteFiles(db: Db): FileRow[] {
-  return db.prepare(`SELECT * FROM files WHERE status = 'complete'`).all() as unknown as FileRow[];
+  return db.prepare(`SELECT * FROM files WHERE status = 'complete' AND archive_key IS NULL`).all() as unknown as FileRow[];
 }
 
+/** Storage keys still in use. An archived file's local copy is not: if it survived the move, the sweep removes it. */
 export function liveStorageKeys(db: Db): Set<string> {
-  const rows = db.prepare(`SELECT id FROM files WHERE status IN ('uploading', 'complete')`).all() as unknown as Array<{ id: string }>;
+  const rows = db.prepare(`SELECT id FROM files WHERE status = 'uploading' OR (status = 'complete' AND archive_key IS NULL)`).all() as unknown as Array<{ id: string }>;
   return new Set(rows.map((r) => r.id));
 }

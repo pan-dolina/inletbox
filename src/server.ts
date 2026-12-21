@@ -8,6 +8,8 @@ import { countAdmins } from './services/auth.js';
 import { runCleanup } from './services/cleanup.js';
 import { startExport } from './services/rsyncExport.js';
 import { createStorage } from './storage/index.js';
+import { S3ArchiveBackend } from './archive/backend.js';
+import { archiveFromConfig, Archiver } from './services/archive.js';
 
 export interface RunningServer { server: http.Server; ctx: AppContext; close: () => Promise<void> }
 
@@ -23,7 +25,10 @@ export async function startServer(env: NodeJS.ProcessEnv = process.env, listen: 
   // The store's own expiry counts from the start of an upload and would refuse one that is slow
   // but alive; ours (runCleanup) counts from its last activity, so the store's stays off.
   const tusStore = storage.createTusStore({ expirationMs: 0 });
-  const ctx: AppContext = { cfg, db, storage, tusStore };
+  const archive = cfg.archive ? archiveFromConfig(cfg, new S3ArchiveBackend(cfg.archive)) : null;
+  const ctx: AppContext = { cfg, db, storage, tusStore, archive, archiver: undefined as unknown as Archiver };
+  // Reads ctx at work time, so the archive can be swapped (tests) without a new worker.
+  ctx.archiver = new Archiver(ctx);
 
   const app = createApp(ctx);
   const server = http.createServer(app);
@@ -63,8 +68,19 @@ export async function startServer(env: NodeJS.ProcessEnv = process.env, listen: 
 
   const stopExport = cfg.storage === 'local' ? startExport(db, cfg) : async () => undefined;
 
+  if (archive) {
+    // Not fatal: the archive matters only for archived files and new runs, not for receiving uploads.
+    archive.backend.check().then(
+      () => log.info('archive reachable', { bucket: cfg.archive!.bucket, prefix: cfg.archive!.prefix, verify: cfg.archive!.verify }),
+      (err) => log.error('archive bucket not reachable', { bucket: cfg.archive!.bucket, err: err as Error }),
+    );
+    // A run interrupted by the last shutdown carries on.
+    ctx.archiver.kick();
+  }
+
   const close = async () => {
     if (cleanupTimer) clearInterval(cleanupTimer);
+    await ctx.archiver.stop();
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
       server.closeAllConnections();

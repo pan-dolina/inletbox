@@ -33,7 +33,7 @@ export async function syncExport(db: Db, cfg: Config): Promise<{ linked: number;
         if (c.file_count === 0) continue;
         let files = filesOf.get(c.id);
         if (!files) {
-          const rows = db.prepare(`SELECT id, original_name, completed_at FROM files WHERE case_id = ? AND status = 'complete'`).all(c.id) as unknown as FileRow[];
+          const rows = db.prepare(`SELECT id, original_name, completed_at FROM files WHERE case_id = ? AND status = 'complete' AND archive_key IS NULL`).all(c.id) as unknown as FileRow[];
           files = new Map([...exportNames(rows)].map(([id, name]) => [name, id]));
           filesOf.set(c.id, files);
         }

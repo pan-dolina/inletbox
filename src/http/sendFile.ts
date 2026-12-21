@@ -1,9 +1,11 @@
 import type { Request, Response } from 'express';
 import { create as contentDisposition } from 'content-disposition';
 import { pipeline } from 'node:stream/promises';
+import { ArchiveIntegrityError } from '../archive/format.js';
 import { log } from '../log.js';
 import type { FileRow } from '../services/files.js';
 import type { ByteRange } from '../storage/index.js';
+import { openFileData } from '../services/archive.js';
 import type { AppContext } from './context.js';
 
 /**
@@ -39,7 +41,7 @@ export async function sendFile(ctx: AppContext, req: Request, res: Response, fil
     res.status(416).end();
     return;
   }
-  const stream = await ctx.storage.get(file.id, range ?? undefined);
+  const stream = await openFileData(ctx, file, range ?? undefined);
   // Always an opaque attachment: never sniffed, never rendered, never scripted.
   res.status(range ? 206 : 200);
   res.setHeader('ETag', etag);
@@ -57,7 +59,8 @@ export async function sendFile(ctx: AppContext, req: Request, res: Response, fil
   try {
     await pipeline(stream, res);
   } catch (err) {
-    // Client went away mid-download; nothing to do.
-    log.debug('download interrupted', { fileId: file.id, err: err as Error });
+    // Damaged or wrong archived data is worth an alarm; anything else is the client going away.
+    if (err instanceof ArchiveIntegrityError) log.error('archived file failed its integrity check', { fileId: file.id, err });
+    else log.debug('download interrupted', { fileId: file.id, err: err as Error });
   }
 }

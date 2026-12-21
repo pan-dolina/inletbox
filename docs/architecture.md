@@ -77,13 +77,23 @@ no path traversal.
 
 Cleanup (`runCleanup`, every `CLEANUP_INTERVAL_MINUTES` and via the CLI):
 1. unfinished uploads that received no data for the TTL → data removed, status `expired`, reservation 0;
-2. `complete` files whose object disappeared → status `missing` (shown in the panel);
+2. `complete` files whose object disappeared → status `missing` (shown in the panel); archived
+   files are not checked, `node dist/cli.js archive-verify` does that on demand;
 3. storage artefacts with no database record (sidecars, `.part` objects, abandoned S3
    multipart uploads) older than the TTL → removed; only keys in the application's own
    format are ever touched;
 4. expired sessions → removed.
 
 Migrating files between backends is not supported (it was not required).
+
+**Archive** ([archiving](archive.md)): a separate, optional bucket that closed cases are
+moved to. [`src/archive/format.ts`](../src/archive/format.ts) is the encrypted format
+(AES-256-GCM in 1 MiB chunks, so any byte range is served by fetching only its chunks),
+[`src/archive/backend.ts`](../src/archive/backend.ts) the S3 client, and
+[`src/services/archive.ts`](../src/services/archive.ts) the worker and `openFileData`, which
+every download goes through: a file with `files.archive_key` set is read from the archive,
+any other from the storage backend. Runs are recorded on the case (`archive_state`), so a
+restart resumes them.
 
 ## Limitations and next steps
 

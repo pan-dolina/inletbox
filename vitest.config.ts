@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 // The S3 backend only executes when the suite runs against MinIO (TEST_S3=1).
 // Counting it in a local run would report a permanent, misleading gap, so it is
 // measured in the S3 run instead — CI does both.
-const s3Exclusions = process.env.TEST_S3 === '1' ? [] : ['src/storage/s3.ts'];
+const s3Exclusions = process.env.TEST_S3 === '1' ? [] : ['src/storage/s3.ts', 'src/archive/backend.ts'];
 
 export default defineConfig({
   test: {

@@ -51,7 +51,7 @@ previewed, and there are no public download links.
 | **Accounts** | `admin` and `user` roles, users assigned per case, generated temporary passwords, disable or delete accounts |
 | **Sign-in** | Passwords hashed with scrypt; a passkey or an authenticator app as the second factor, with recovery codes, can be required for everyone; sensitive actions ask for a fresh confirmation |
 | **Sessions** | List and end your own sessions; bound to the device's key in browsers that support it ([DBSC](https://w3c.github.io/webappsec-dbsc/)), so a copied cookie stops working within minutes |
-| **Storage** | Local disk or any S3-compatible bucket (AWS, MinIO, …); incomplete uploads and orphaned files cleaned up automatically |
+| **Storage** | Local disk or any S3-compatible bucket (AWS, MinIO, …); incomplete uploads and orphaned files cleaned up automatically; closed cases can be moved to an external bucket, encrypted, and stay downloadable ([archiving](docs/archive.md)) |
 | **Audit** | Logins, link activity, uploads, downloads and deletions are logged with the client IP |
 | **Interface** | All 24 official EU languages, light and dark theme, your own name, logo and colours |
 | **Footprint** | Node.js + SQLite, no native modules, no external database |
@@ -101,6 +101,7 @@ INLETBOX_TOKEN="$TOKEN" ./inletbox-upload.sh https://drop.example.com/api big-im
 | [Reverse proxy](docs/reverse-proxy.md) | nginx and Caddy for large uploads, keeping tokens out of logs, Cloudflare |
 | [Uploading](docs/uploading.md) | `curl` API, resumable uploads, limits and quota reservations |
 | [Fetching whole cases](docs/downloading.md) | Download keys for aria2, rsync over SSH |
+| [Archiving to S3](docs/archive.md) | Moving closed cases to an external bucket, encrypted |
 | [Permissions and security](docs/security-model.md) | Who can do what, and how each guarantee is enforced |
 | [Architecture](docs/architecture.md) | Source layout, data model, storage backends, known limitations |
 | [Tests and scanning](docs/testing.md) | Test suite, coverage, CI security checks |

@@ -14,6 +14,12 @@ it contains no secrets). Sizes: `1048576`, `500MB`, `2GB`, `512KiB` (binary unit
 | `STORAGE_BACKEND` | `local` | `local` or `s3`. |
 | `LOCAL_STORAGE_DIR` | `$DATA_DIR/files` | Directory for file objects (outside any public directory; must not contain the database). |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`, `S3_PART_SIZE` | — | S3 backend; `S3_FORCE_PATH_STYLE=true` for MinIO; part size ≥ 5MB. |
+| `ARCHIVE_S3_BUCKET` | — | Turns on archiving closed cases to an external bucket. See [archiving](archive.md). |
+| `ARCHIVE_ENCRYPTION_KEY` | — | Required with `ARCHIVE_S3_BUCKET`: 32 bytes, base64 (`node dist/cli.js archive-key`) or hex. Losing it loses the archive. |
+| `ARCHIVE_S3_ENDPOINT`, `ARCHIVE_S3_REGION`, `ARCHIVE_S3_ACCESS_KEY_ID`, `ARCHIVE_S3_SECRET_ACCESS_KEY` | —, `us-east-1` | The archive's provider; no endpoint means AWS. |
+| `ARCHIVE_S3_FORCE_PATH_STYLE` | `false` | `true` for MinIO and other providers without virtual-hosted buckets. |
+| `ARCHIVE_S3_PREFIX` | `inletbox/` | Prepended to every object key. |
+| `ARCHIVE_VERIFY` | `full` | `full` downloads each archived file again and checks it before the local copy is deleted; `size` only compares sizes. |
 | `MAX_FILE_SIZE` | `10GB` | Global per-file limit; per-link limits can only lower it. |
 | `UPLOAD_CHUNK_SIZE` | `32MB` | Size of one browser PATCH request; must fit the reverse proxy body limit. |
 | `INCOMPLETE_UPLOAD_TTL_HOURS` | `24` | Unfinished uploads that received no data for this long are removed and their reservation released. How long ago they started does not matter. |
